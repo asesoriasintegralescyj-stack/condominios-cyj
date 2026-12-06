@@ -2893,15 +2893,15 @@ export function ProyectosModule() {
               <div className="grid grid-cols-3 gap-3 text-center text-xs">
                 <div className={`p-2 rounded border ${selectedProy.tieneFotosAntes ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
                   <Camera className="w-4 h-4 mx-auto mb-1" />
-                  Fotos Antes: {selectedProy.fotosAntesCount || 0}
+                  Fotos Antes: {fotosAntes.length}
                 </div>
                 <div className={`p-2 rounded border ${selectedProy.tieneFotosDespues ? 'bg-green-50 border-green-200 text-green-700' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
                   <Camera className="w-4 h-4 mx-auto mb-1" />
-                  Fotos Después: {selectedProy.fotosDespuesCount || 0}
+                  Fotos Después: {fotosDespues.length}
                 </div>
                 <div className={`p-2 rounded border ${selectedProy.tieneCotizaciones ? 'bg-purple-50 border-purple-200 text-purple-700' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
                   <Paperclip className="w-4 h-4 mx-auto mb-1" />
-                  Cotizaciones: {selectedProy.cotizacionesCount || 0}
+                  Cotizaciones: {cotizaciones.length}
                 </div>
               </div>
 
