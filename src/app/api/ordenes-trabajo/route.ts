@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, pgQuery } from '@/lib/db'
 import { getCurrentSession, hasPermission, decrypt } from '@/lib/auth'
 import { apiError } from '@/lib/api-helpers'
 import { backupOTToDrive } from '@/lib/backup-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -12,6 +14,7 @@ export const maxDuration = 30
  * Incluye: driveFolderId, origenTipo, origenId, origenCodigo, proyectoId,
  * y columnas de aprobación de supervisor (etapaAprobacionSupervisor, etc.)
  */
+// P18: auto-migración con pg nativo (antes: 17 chequeos Prisma en frío ≈ 14s; ahora ≈ 0.3s)
 async function ensureColumns() {
   const cols: { name: string; type: string }[] = [
     { name: 'driveFolderId', type: 'TEXT' },
@@ -25,63 +28,65 @@ async function ensureColumns() {
     { name: 'supervisorFechaAprobacion', type: 'TEXT' },
     { name: 'supervisorObservaciones', type: 'TEXT' },
   ]
-  for (const col of cols) {
-    try {
-      const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='OrdenTrabajo' AND column_name='${col.name}')`
-      )
-      if (!r[0]?.exists) {
-        await db.$executeRawUnsafe(
-          `ALTER TABLE "OrdenTrabajo" ADD COLUMN "${col.name}" ${col.type}`
-        )
-        console.log(`[ensureColumns] Columna ${col.name} agregada a OrdenTrabajo`)
+  try {
+    // 1 solo round-trip: columnas + índices + constraints presentes
+    const rows = await pgQuery<{
+      column_name: string | null
+      index_name: string | null
+      constraint_name: string | null
+    }>(
+      `SELECT column_name::text AS column_name, null::text AS index_name, null::text AS constraint_name
+         FROM information_schema.columns WHERE table_name='OrdenTrabajo'
+      UNION ALL
+      SELECT null::text, indexname::text, null::text FROM pg_indexes
+         WHERE indexname IN ('OrdenTrabajo_driveFolderId_idx','OrdenTrabajo_origenTipo_origenId_idx','OrdenTrabajo_proyectoId_idx')
+      UNION ALL
+      SELECT null::text, null::text, constraint_name::text FROM information_schema.table_constraints
+         WHERE constraint_name='OrdenTrabajo_proyectoId_fkey' AND table_name='OrdenTrabajo'`
+    )
+
+    const colSet = new Set(rows.map(r => r.column_name).filter(Boolean) as string[])
+    const idxSet = new Set(rows.map(r => r.index_name).filter(Boolean) as string[])
+    const fkSet = new Set(rows.map(r => r.constraint_name).filter(Boolean) as string[])
+
+    for (const col of cols) {
+      if (!colSet.has(col.name)) {
+        try {
+          await pgQuery(`ALTER TABLE "OrdenTrabajo" ADD COLUMN "${col.name}" ${col.type}`)
+          console.log(`[ensureColumns] Columna ${col.name} agregada a OrdenTrabajo`)
+        } catch (e: any) {
+          // Siago la carrera con otra instancia: columna ya creada
+          if (!/already exists/i.test(String(e?.message))) {
+            console.warn(`[ensureColumns] Error con ${col.name}:`, e?.message)
+          }
+        }
       }
-    } catch (e) {
-      console.warn(`[ensureColumns] Error con ${col.name}:`, e)
     }
+
+    if (!idxSet.has('OrdenTrabajo_driveFolderId_idx')) {
+      try { await pgQuery(`CREATE INDEX "OrdenTrabajo_driveFolderId_idx" ON "OrdenTrabajo"("driveFolderId")`) } catch {}
+    }
+    if (!idxSet.has('OrdenTrabajo_origenTipo_origenId_idx')) {
+      // N-10 (Auditoría 3): nombre alineado con @@index([origenTipo, origenId]) del schema
+      try { await pgQuery(`CREATE INDEX "OrdenTrabajo_origenTipo_origenId_idx" ON "OrdenTrabajo"("origenTipo","origenId")`) } catch {}
+    }
+    if (!idxSet.has('OrdenTrabajo_proyectoId_idx')) {
+      try { await pgQuery(`CREATE INDEX "OrdenTrabajo_proyectoId_idx" ON "OrdenTrabajo"("proyectoId")`) } catch {}
+    }
+    if (!fkSet.has('OrdenTrabajo_proyectoId_fkey')) {
+      try {
+        await pgQuery(`ALTER TABLE "OrdenTrabajo" ADD CONSTRAINT "OrdenTrabajo_proyectoId_fkey" FOREIGN KEY ("proyectoId") REFERENCES "Proyecto"("id") ON DELETE SET NULL`)
+        console.log(`[ensureColumns] FK OrdenTrabajo_proyectoId_fkey creada`)
+      } catch { /* FK may already exist or proyectoId may not exist yet */ }
+    }
+
+    // Backfill (solo si hay filas pendientes; UPDATE idempotente)
+    try {
+      await pgQuery(`UPDATE "OrdenTrabajo" SET "proyectoId" = "origenId" WHERE "origenTipo" = 'Proyecto' AND "origenId" IS NOT NULL AND "proyectoId" IS NULL`)
+    } catch { /* ignore */ }
+  } catch (e) {
+    console.warn('[ensureColumns] Falló catalogación pg, sin cambios:', (e as any)?.message)
   }
-  // Índices
-  try {
-    const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-      `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='OrdenTrabajo_driveFolderId_idx')`
-    )
-    if (!r[0]?.exists) {
-      await db.$executeRawUnsafe(`CREATE INDEX "OrdenTrabajo_driveFolderId_idx" ON "OrdenTrabajo"("driveFolderId")`)
-    }
-  } catch (e) { /* ignore */ }
-  try {
-    const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-      `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='OrdenTrabajo_origen_idx')`
-    )
-    if (!r[0]?.exists) {
-      await db.$executeRawUnsafe(`CREATE INDEX "OrdenTrabajo_origen_idx" ON "OrdenTrabajo"("origenTipo","origenId")`)
-    }
-  } catch (e) { /* ignore */ }
-  try {
-    const fkExists = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-      `SELECT EXISTS (SELECT 1 FROM information_schema.table_constraints WHERE constraint_name='OrdenTrabajo_proyectoId_fkey' AND table_name='OrdenTrabajo')`
-    )
-    if (!fkExists[0]?.exists) {
-      await db.$executeRawUnsafe(
-        `ALTER TABLE "OrdenTrabajo" ADD CONSTRAINT "OrdenTrabajo_proyectoId_fkey" FOREIGN KEY ("proyectoId") REFERENCES "Proyecto"("id") ON DELETE SET NULL`
-      )
-      console.log(`[ensureColumns] FK OrdenTrabajo_proyectoId_fkey creada`)
-    }
-  } catch (e) { /* ignore - FK may already exist or proyectoId may not exist yet */ }
-  try {
-    const idxExists = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-      `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='OrdenTrabajo_proyectoId_idx')`
-    )
-    if (!idxExists[0]?.exists) {
-      await db.$executeRawUnsafe(`CREATE INDEX "OrdenTrabajo_proyectoId_idx" ON "OrdenTrabajo"("proyectoId")`)
-    }
-  } catch (e) { /* ignore */ }
-  // Backfill
-  try {
-    await db.$executeRawUnsafe(
-      `UPDATE "OrdenTrabajo" SET "proyectoId" = "origenId" WHERE "origenTipo" = 'Proyecto' AND "origenId" IS NOT NULL AND "proyectoId" IS NULL`
-    )
-  } catch (e) { /* ignore */ }
 }
 
 /**
@@ -90,9 +95,9 @@ async function ensureColumns() {
 async function validateFK(table: string, id: string | null | undefined): Promise<string | null> {
   if (!id || id === 'none' || id === 'null' || id === 'undefined') return null
   try {
-    const result = await db.$queryRawUnsafe<[{ exists: boolean }]>(
+    const result = await pgQuery<{ exists: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM "${table}" WHERE "id" = $1)`,
-      id
+      [id]
     )
     return result[0]?.exists ? id : null
   } catch (e) {
@@ -107,7 +112,7 @@ async function validateFK(table: string, id: string | null | undefined): Promise
  */
 async function detectExistingColumns(): Promise<Set<string>> {
   try {
-    const rows = await db.$queryRawUnsafe<{ column_name: string }[]>(
+    const rows = await pgQuery<{ column_name: string }[]>(
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'OrdenTrabajo'`
     )
     return new Set(rows.map(r => r.column_name))
@@ -137,11 +142,11 @@ export async function GET(request: NextRequest) {
     return apiError('Sin permisos', 403)
   }
   try {
-    // Auto-migrar columnas faltantes (idempotente, errores ignorados)
-    await ensureColumns()
+    // Auto-migrar columnas faltantes (idempotente, cacheada por proceso: ~15 round-trips evitados por request)
+    await runOnce('schema:ordenTrabajo', ensureColumns)
 
-    // Detectar qué columnas existen realmente en la BD
-    const existingCols = await detectExistingColumns()
+    // Detectar qué columnas existen realmente en la BD (cacheado: 1 vez por proceso)
+    const existingCols = await runOnce('ot:existingCols', detectExistingColumns)
 
     const searchParams = request.nextUrl.searchParams
     const search = searchParams.get('search') || ''
@@ -194,7 +199,7 @@ export async function GET(request: NextRequest) {
       paramIdx++
     }
     if (personalId) {
-      conditions.push(`("ot"."asignadoId" = $${paramIdx} OR EXISTS (SELECT 1 FROM "OTPersonal" "op" WHERE "op"."ordenId" = "ot"."id" AND "op"."nombre" ILIKE $${paramIdx + 1}))`)
+      conditions.push(`("ot"."asignadoId" = $${paramIdx} OR EXISTS (SELECT 1 FROM "OTPersonal" "op" WHERE "op"."otId" = "ot"."id" AND "op"."nombre" ILIKE $${paramIdx + 1}))`)
       params.push(personalId)
       params.push(`%${personalNombre}%`)
       paramIdx += 2
@@ -224,11 +229,11 @@ export async function GET(request: NextRequest) {
       : ''
 
     // Subqueries para _count
-    const matCount = `(SELECT COUNT(*) FROM "OTMaterial" "m" WHERE "m"."ordenId" = "ot"."id")::int AS "materialesCount"`
-    const herrCount = `(SELECT COUNT(*) FROM "OTHerramienta" "h" WHERE "h"."ordenId" = "ot"."id")::int AS "herramientasCount"`
-    const tarCount = `(SELECT COUNT(*) FROM "OTTarea" "t" WHERE "t"."ordenId" = "ot"."id")::int AS "tareasCount"`
-    const perCount = `(SELECT COUNT(*) FROM "OTPersonal" "p" WHERE "p"."ordenId" = "ot"."id")::int AS "personalOTCount"`
-    const docCount = `(SELECT COUNT(*) FROM "OTDocumento" "d" WHERE "d"."ordenId" = "ot"."id")::int AS "documentosCount"`
+    const matCount = `(SELECT COUNT(*) FROM "OTMaterial" "m" WHERE "m"."otId" = "ot"."id")::int AS "materialesCount"`
+    const herrCount = `(SELECT COUNT(*) FROM "OTHerramienta" "h" WHERE "h"."otId" = "ot"."id")::int AS "herramientasCount"`
+    const tarCount = `(SELECT COUNT(*) FROM "OTTarea" "t" WHERE "t"."otId" = "ot"."id")::int AS "tareasCount"`
+    const perCount = `(SELECT COUNT(*) FROM "OTPersonal" "p" WHERE "p"."otId" = "ot"."id")::int AS "personalOTCount"`
+    const docCount = `(SELECT COUNT(*) FROM "OTDocumento" "d" WHERE "d"."otId" = "ot"."id")::int AS "documentosCount"`
 
     const sql = `
       SELECT
@@ -248,7 +253,14 @@ export async function GET(request: NextRequest) {
     `
 
     console.log('[OT GET] Ejecutando query raw SQL con params:', params.length)
-    const rows = await db.$queryRawUnsafe<any[]>(sql, ...params)
+    // P17: pg nativo en vez de Prisma+pgbouncer (misma query: 2.6s → ~0.5s)
+    let rows: any[]
+    try {
+      rows = await pgQuery<any>(sql, params)
+    } catch (pgErr: any) {
+      console.warn('[OT GET] pg nativo falló, intentando vía Prisma:', pgErr.message?.slice(0, 100))
+      rows = await db.$queryRawUnsafe<any[]>(sql, ...params)
+    }
 
     // Mapear resultados al formato esperado por el frontend
     const ordenes = rows.map((r: any) => {
@@ -345,7 +357,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(ordenes)
     } catch (emergencyErr) {
       console.error('[OT GET] Query de emergencia también falló:', emergencyErr)
-      return NextResponse.json({ error: 'Error fetching ordenes', details: errMsg }, { status: 500 })
+      return NextResponse.json({ error: 'Error fetching ordenes' }, { status: 500 })
     }
   }
 }
@@ -360,8 +372,8 @@ export async function POST(request: NextRequest) {
   try {
     console.log('[OT POST] Inicio creación de OT')
 
-    // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    // Auto-migrar columnas faltantes (idempotente, cacheada por proceso)
+    await runOnce('schema:ordenTrabajo', ensureColumns)
     console.log('[OT POST] ensureColumns OK')
 
     const data = await request.json()
@@ -545,6 +557,7 @@ export async function POST(request: NextRequest) {
     }
 
     // ─── Actualizar proyecto con la OT vinculada ───
+    clearProyectosListCache()
     const proyectoIdForLink = (origenTipo === 'Proyecto' && origenId) ? origenId : (proyectoId || null)
     if (proyectoIdForLink) {
       try {
@@ -590,8 +603,7 @@ export async function POST(request: NextRequest) {
 
     if (errMsg.includes('Unique') && errMsg.includes('otNum')) {
       return NextResponse.json({
-        error: 'Error de concurrencia: numero de OT duplicado. Intente nuevamente.',
-        details: errMsg
+        error: 'Error de concurrencia: numero de OT duplicado. Intente nuevamente.'
       }, { status: 409 })
     }
 
@@ -600,21 +612,18 @@ export async function POST(request: NextRequest) {
       const field = match ? match[1] : 'desconocido'
       const value = match ? match[2] : '?'
       return NextResponse.json({
-        error: `Error de referencia: el campo "${field}" con valor "${value}" no existe en la base de datos.`,
-        details: errMsg
+        error: `Error de referencia: el campo "${field}" con valor "${value}" no existe en la base de datos.`
       }, { status: 400 })
     }
 
     if (errMsg.includes('PrismaClientValidationError') || errMsg.includes('Unknown arg')) {
       return NextResponse.json({
-        error: 'Error de validación en los datos enviados. Verifique los campos.',
-        details: errMsg
+        error: 'Error de validación en los datos enviados. Verifique los campos.'
       }, { status: 400 })
     }
 
     return NextResponse.json({
       error: 'Error creating orden',
-      details: errMsg,
       errorType: error?.constructor?.name || typeof error,
     }, { status: 500 })
   }

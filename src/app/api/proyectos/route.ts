@@ -4,6 +4,9 @@ import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError, handlePrismaError } from '@/lib/api-helpers'
 import { generarCorrelativo } from '@/lib/utils'
 import { backupProyectoToDrive } from '@/lib/backup-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { pgQuery } from '@/lib/db'
+import { getProyectosListCache, setProyectosListCache, clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -19,32 +22,37 @@ async function ensureColumns() {
     { name: 'driveFolderId', type: 'TEXT' },
     { name: 'driveData', type: 'TEXT' },
   ]
-  for (const col of cols) {
-    try {
-      const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='Proyecto' AND column_name='${col.name}')`
-      )
-      if (!r[0]?.exists) {
-        await db.$executeRawUnsafe(
-          `ALTER TABLE "Proyecto" ADD COLUMN "${col.name}" ${col.type}`
-        )
-        console.log(`[ensureColumns] Columna ${col.name} agregada a Proyecto`)
-      }
-    } catch (e) {
-      console.warn(`[ensureColumns] Error con ${col.name}:`, e)
-    }
-  }
-  // Índice
   try {
-    const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-      `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='Proyecto_driveFolderId_idx')`
+    const rows = await pgQuery<{ column_name: string | null; index_name: string | null }>(
+      `SELECT column_name::text AS column_name, null::text AS index_name
+         FROM information_schema.columns WHERE table_name='Proyecto'
+      UNION ALL
+      SELECT null::text, indexname::text FROM pg_indexes WHERE indexname='Proyecto_driveFolderId_idx'`
     )
-    if (!r[0]?.exists) {
-      await db.$executeRawUnsafe(`CREATE INDEX "Proyecto_driveFolderId_idx" ON "Proyecto"("driveFolderId")`)
-      console.log(`[ensureColumns] Índice Proyecto_driveFolderId_idx creado`)
+    const colSet = new Set(rows.map(r => r.column_name).filter(Boolean) as string[])
+    const idxSet = new Set(rows.map(r => r.index_name).filter(Boolean) as string[])
+
+    for (const col of cols) {
+      if (!colSet.has(col.name)) {
+        try {
+          await pgQuery(`ALTER TABLE "Proyecto" ADD COLUMN "${col.name}" ${col.type}`)
+          console.log(`[ensureColumns] Columna ${col.name} agregada a Proyecto`)
+        } catch (e: any) {
+          if (!/already exists/i.test(String(e?.message))) {
+            console.warn(`[ensureColumns] Error con ${col.name}:`, e?.message)
+          }
+        }
+      }
+    }
+
+    if (!idxSet.has('Proyecto_driveFolderId_idx')) {
+      try {
+        await pgQuery(`CREATE INDEX "Proyecto_driveFolderId_idx" ON "Proyecto"("driveFolderId")`)
+        console.log(`[ensureColumns] Índice Proyecto_driveFolderId_idx creado`)
+      } catch { /* ignore */ }
     }
   } catch (e) {
-    console.warn(`[ensureColumns] Error con índice:`, e)
+    console.warn('[ensureColumns Proyecto] Falló catalogación pg, sin cambios:', (e as any)?.message)
   }
 }
 
@@ -103,26 +111,39 @@ export async function GET(request: NextRequest) {
     return apiError('Sin permisos', 403)
   }
   try {
-    // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    // Auto-migrar columnas faltantes (idempotente, cacheada por proceso: 1 ejecución en vez de ~5 round-trips por request)
+    await runOnce('schema:proyecto', ensureColumns)
 
     const searchParams = request.nextUrl.searchParams
     const search = searchParams.get('search') || ''
     const detail = searchParams.get('detail') === 'true'
 
-    // Ensure otsVinculadas/scsVinculadas columns exist BEFORE any query
+    // Ensure otsVinculadas/scsVinculadas columns exist BEFORE any query (cacheado por proceso)
     try {
-      for (const col of ['otsVinculadas', 'scsVinculadas']) {
-        const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-          `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='Proyecto' AND column_name='${col}')`
+      await runOnce('schema:proyecto-vinc', async () => {
+        const rows = await pgQuery<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns WHERE table_name='Proyecto' AND column_name IN ('otsVinculadas','scsVinculadas')`
         )
-        if (!r[0]?.exists) {
-          await db.$executeRawUnsafe(`ALTER TABLE "Proyecto" ADD COLUMN "${col}" TEXT`)
-          console.log(`[Proyectos] Columna ${col} agregada a Proyecto`)
+        const have = new Set(rows.map(r => r.column_name))
+        for (const col of ['otsVinculadas', 'scsVinculadas']) {
+          if (!have.has(col)) {
+            try {
+              await pgQuery(`ALTER TABLE "Proyecto" ADD COLUMN "${col}" TEXT`)
+              console.log(`[Proyectos] Columna ${col} agregada a Proyecto`)
+            } catch (e: any) {
+              if (!/already exists/i.test(String(e?.message))) throw e
+            }
+          }
         }
-      }
+      })
     } catch (e) {
       console.warn('[Proyectos] Error asegurando columnas otsVinculadas/scsVinculadas:', e)
+      // Si falló el ALTER pero la columna ya existe, no bloquear requests
+      try {
+        await db.$queryRawUnsafe(`SELECT "otsVinculadas", "scsVinculadas" FROM "Proyecto" LIMIT 1`)
+      } catch (e2) {
+        console.warn('[Proyectos] Columnas de vinculacion realmente faltantes:', (e2 as any)?.message)
+      }
     }
 
     // Filtrar por condominio (incluye proyectos sin condominioId asignado)
@@ -190,7 +211,7 @@ export async function GET(request: NextRequest) {
         if (ids.length > 0) {
           // 1. Leer cache de vinculacion
           const vincData = await db.$queryRawUnsafe<{ id: string; otsVinculadas: string | null; scsVinculadas: string | null }[]>(
-            `SELECT id, otsVinculadas, scsVinculadas FROM "Proyecto" WHERE id = ANY($1::text[])`,
+            `SELECT "id", "otsVinculadas", "scsVinculadas" FROM "Proyecto" WHERE "id" = ANY($1::text[])`,
             ids
           )
           const vincMap = new Map(vincData.map(v => [v.id, v]))
@@ -266,145 +287,126 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(proyectosRaw)
     }
 
-    // Modo listado: NO incluir relaciones pesadas (optimización transferencia BD)
-    // Pero SÍ incluir fotosAntes/fotosDespues/cotizaciones (son JSON strings livianos)
-    // para que stripBase64 pueda contar los adjuntos
-    // IMPORTANTE: otsVinculadas/scsVinculadas se obtienen via raw SQL DESPUÉS
-    // para que la consulta principal NUNCA falle por columnas faltantes
-    const proyectosRaw = await db.proyecto.findMany({
-      where,
-      select: {
-        id: true,
-        codigo: true,
-        nombre: true,
-        categoria: true,
-        estado: true,
-        ubicacion: true,
-        fechaInicio: true,
-        fechaFin: true,
-        presProg: true,
-        presUsado: true,
-        avance: true,
-        descripcion: true,
-        notas: true,
-        createdAt: true,
-        updatedAt: true,
-        // Campos PMI
-        sector: true,
-        tipoReparacion: true,
-        tipoTrabajo: true,
-        prioridad: true,
-        estadoAprobacion: true,
-        responsable: true,
-        responsableExterno: true,
-        tiempoEstimado: true,
-        monto: true,
-        fechaInicioReal: true,
-        fechaFinReal: true,
-        comentarios: true,
-        centroCostoId: true,
-        centroCosto: { select: { id: true, codigo: true, nombre: true } },
-        // Campos de adjuntos (JSON strings, no tan pesados)
-        fotosAntes: true,
-        fotosDespues: true,
-        cotizaciones: true,
-        // Counts en lugar de datos completos de relaciones
-        _count: {
-          select: {
-            materiales: true,
-            herramientas: true,
-            tareas: true,
-            personal: true,
-            documentos: true,
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' },
-    })
+    // Modo listado: UNA SOLA QUERY (1 round-trip).
+    // - Antes: findMany (+1-2 statements de include/counts) + 3 queries de vinculacion
+    //   (~6 RT ≈ 1.6-3s a Neon). Ahora todo va como JSON envelope en 1 statement.
+    // - fotosAntes/fotosDespues/cotizaciones incluidas (JSON strings livianas) para stripBase64.
+    // - otsVinculadas/scsVinculadas calculadas en tiempo real como subconsultas (sin cache).
+    const conditions: string[] = [`("p"."condominioId" = $1 OR "p"."condominioId" IS NULL)`]
+    const params: any[] = [CONDOMINIO_ID]
+    if (search) {
+      conditions.push(`("p"."nombre" ILIKE $2 OR "p"."estado" ILIKE $2 OR "p"."categoria" ILIKE $2 OR "p"."sector" ILIKE $2 OR "p"."responsable" ILIKE $2)`)
+      params.push(`%${search}%`)
+    }
+    const whereSql = conditions.join(' AND ')
 
-    // Vinculacion OT/SC: cache + búsqueda en tiempo real (nunca bloquea la consulta principal)
+    // Caché en memoria de 60s: la 2ª carga del módulo es casi instantánea
+    const cacheKey = `list:${search}`
+    const cached = getProyectosListCache(cacheKey)
+    if (cached) return NextResponse.json(cached)
+
+    // Con node-postgres directo (motor Prisma muestra +2s con este shape de query vía pgbouncer).
+    // Si la query directa falla (schema drift), el bloque de fallback Prisma de abajo la reemplaza.
+    let sqlRows: Record<string, string | null>[] = []
     try {
-      const ids = proyectosRaw.map((p: any) => p.id)
-      if (ids.length > 0) {
-        // 1. Leer cache
-        const vincData = await db.$queryRawUnsafe<{ id: string; otsVinculadas: string | null; scsVinculadas: string | null }[]>(
-          `SELECT id, otsVinculadas, scsVinculadas FROM "Proyecto" WHERE id = ANY($1::text[])`,
-          ids
+      sqlRows = await pgQuery<Record<string, string | null>>(`
+      SELECT json_build_object(
+        'id', p."id",
+        'codigo', p."codigo",
+        'nombre', p."nombre",
+        'categoria', p."categoria",
+        'estado', p."estado",
+        'ubicacion', p."ubicacion",
+        'fechaInicio', p."fechaInicio",
+        'fechaFin', p."fechaFin",
+        'presProg', p."presProg",
+        'presUsado', p."presUsado",
+        'avance', p."avance",
+        'descripcion', p."descripcion",
+        'notas', p."notas",
+        'createdAt', to_char(p."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'updatedAt', to_char(p."updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'sector', p."sector",
+        'tipoReparacion', p."tipoReparacion",
+        'tipoTrabajo', p."tipoTrabajo",
+        'prioridad', p."prioridad",
+        'estadoAprobacion', p."estadoAprobacion",
+        'responsable', p."responsable",
+        'responsableExterno', p."responsableExterno",
+        'tiempoEstimado', p."tiempoEstimado",
+        'monto', p."monto",
+        'fechaInicioReal', p."fechaInicioReal",
+        'fechaFinReal', p."fechaFinReal",
+        'comentarios', p."comentarios",
+        'centroCostoId', p."centroCostoId",
+        'centroCosto', CASE WHEN cc."id" IS NULL THEN NULL ELSE json_build_object('id', cc."id", 'codigo', cc."codigo", 'nombre', cc."nombre") END,
+        'fotosAntes', p."fotosAntes",
+        'fotosDespues', p."fotosDespues",
+        'cotizaciones', p."cotizaciones",
+        'otsVinculadas', (SELECT COALESCE(json_agg(ot), '[]'::json)::text FROM (
+            SELECT ot."id", ot."otNum", ot."titulo", ot."estado",
+                   to_char(ot."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
+            FROM "OrdenTrabajo" ot WHERE ot."origenTipo" = 'Proyecto' AND ot."origenId" = p."id"
+            ORDER BY ot."createdAt" ASC
+          ) ot),
+        'scsVinculadas', (SELECT COALESCE(json_agg(sc), '[]'::json)::text FROM (
+            SELECT sc."id", sc."codigo", sc."titulo", sc."estado",
+                   to_char(sc."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
+            FROM "SolicitudCompra" sc WHERE sc."origenTipo" = 'Proyecto' AND sc."origenId" = p."id"
+            ORDER BY sc."createdAt" ASC
+          ) sc),
+        '_count', json_build_object(
+          'materiales', (SELECT COUNT(*)::int FROM "ProyectoMaterial" m WHERE m."proyectoId" = p."id"),
+          'herramientas', (SELECT COUNT(*)::int FROM "ProyectoHerramienta" h WHERE h."proyectoId" = p."id"),
+          'tareas', (SELECT COUNT(*)::int FROM "ProyectoTarea" t WHERE t."proyectoId" = p."id"),
+          'personal', (SELECT COUNT(*)::int FROM "ProyectoPersonal" pe WHERE pe."proyectoId" = p."id"),
+          'documentos', (SELECT COUNT(*)::int FROM "ProyectoDocumento" d WHERE d."proyectoId" = p."id")
         )
-        const vincMap = new Map(vincData.map(v => [v.id, v]))
+      )::text AS "js"
+      FROM "Proyecto" p
+      LEFT JOIN "CentroCostoMaster" cc ON cc."id" = p."centroCostoId"
+      WHERE ${whereSql}
+      ORDER BY p."createdAt" DESC
+    `, params)
+    } catch (sqlErr: any) {
+      console.warn('[Proyectos] Query directa falló (drift?), usando fallback Prisma:', sqlErr?.message?.slice(0, 120))
+    }
 
-        // 2. Identificar proyectos sin cache
-        const idsWithoutOTCache: string[] = []
-        const idsWithoutSCCache: string[] = []
-        for (const p of proyectosRaw as any[]) {
-          const v = vincMap.get(p.id)
-          const hasOTCache = v?.otsVinculadas && v.otsVinculadas !== '[]' && v.otsVinculadas !== 'null'
-          const hasSCCache = v?.scsVinculadas && v.scsVinculadas !== '[]' && v.scsVinculadas !== 'null'
-          p.otsVinculadas = v?.otsVinculadas ?? null
-          p.scsVinculadas = v?.scsVinculadas ?? null
-          if (!hasOTCache) idsWithoutOTCache.push(p.id)
-          if (!hasSCCache) idsWithoutSCCache.push(p.id)
-        }
+    const proyectosRaw: any[] = sqlRows
+      .map(r => { try { return r.js ? JSON.parse(r.js) : null } catch { return null } })
+      .filter(Boolean)
 
-        // 3. Buscar OTs en tiempo real
-        if (idsWithoutOTCache.length > 0) {
-          try {
-            const otsRealtime = await db.$queryRawUnsafe<{ origenId: string; id: string; otNum: string; titulo: string; estado: string; createdAt: string }[]>(
-              `SELECT "origenId", "id", "otNum", "titulo", "estado", "createdAt" FROM "OrdenTrabajo" WHERE "origenTipo" = 'Proyecto' AND "origenId" = ANY($1::text[])`,
-              idsWithoutOTCache
-            )
-            const otByProject = new Map<string, any[]>()
-            for (const ot of otsRealtime) {
-              if (!otByProject.has(ot.origenId)) otByProject.set(ot.origenId, [])
-              otByProject.get(ot.origenId)!.push({ id: ot.id, otNum: ot.otNum, titulo: ot.titulo, estado: ot.estado, createdAt: ot.createdAt })
+    // Fallback Prisma si la query directa falló o la tabla está vacía por drift
+    if (sqlRows.length === 0) {
+      const fallbackRaw = await db.proyecto.findMany({
+        where: search
+          ? {
+              AND: [
+                { OR: [{ condominioId: CONDOMINIO_ID }, { condominioId: null }] },
+                { OR: [{ nombre: { contains: search } }, { estado: { contains: search } }, { categoria: { contains: search } }, { sector: { contains: search } }, { responsable: { contains: search } }] },
+              ],
             }
-            for (const p of proyectosRaw as any[]) {
-              const ots = otByProject.get(p.id)
-              if (ots && ots.length > 0) {
-                p.otsVinculadas = JSON.stringify(ots)
-                // Backfill cache para próxima vez
-                try { await db.$executeRawUnsafe(`UPDATE "Proyecto" SET "otsVinculadas" = $1 WHERE "id" = $2`, JSON.stringify(ots), p.id) } catch {}
-              }
-            }
-          } catch (otErr: any) {
-            console.warn('[Proyectos] Búsqueda realtime OTs (list) falló:', otErr?.message)
-          }
-        }
-
-        // 4. Buscar SCs en tiempo real
-        if (idsWithoutSCCache.length > 0) {
-          try {
-            const scsRealtime = await db.$queryRawUnsafe<{ origenId: string; id: string; codigo: string; titulo: string; estado: string; createdAt: string }[]>(
-              `SELECT "origenId", "id", "codigo", "titulo", "estado", "createdAt" FROM "SolicitudCompra" WHERE "origenTipo" = 'Proyecto' AND "origenId" = ANY($1::text[])`,
-              idsWithoutSCCache
-            )
-            const scByProject = new Map<string, any[]>()
-            for (const sc of scsRealtime) {
-              if (!scByProject.has(sc.origenId)) scByProject.set(sc.origenId, [])
-              scByProject.get(sc.origenId)!.push({ id: sc.id, codigo: sc.codigo, titulo: sc.titulo, estado: sc.estado, createdAt: sc.createdAt })
-            }
-            for (const p of proyectosRaw as any[]) {
-              const scs = scByProject.get(p.id)
-              if (scs && scs.length > 0) {
-                p.scsVinculadas = JSON.stringify(scs)
-                try { await db.$executeRawUnsafe(`UPDATE "Proyecto" SET "scsVinculadas" = $1 WHERE "id" = $2`, JSON.stringify(scs), p.id) } catch {}
-              }
-            }
-          } catch (scErr: any) {
-            console.warn('[Proyectos] Búsqueda realtime SCs (list) falló:', scErr?.message)
-          }
-        }
-      }
-    } catch (vincErr: any) {
-      console.warn('[Proyectos] No se pudo obtener vinculacion OT/SC (list):', vincErr?.message)
-      for (const p of proyectosRaw as any[]) {
-        (p as any).otsVinculadas = null
-        ;(p as any).scsVinculadas = null
-      }
+          : { OR: [{ condominioId: CONDOMINIO_ID }, { condominioId: null }] },
+        select: {
+          id: true, codigo: true, nombre: true, categoria: true, estado: true, ubicacion: true,
+          fechaInicio: true, fechaFin: true, presProg: true, presUsado: true, avance: true,
+          descripcion: true, notas: true, createdAt: true, updatedAt: true, sector: true,
+          tipoReparacion: true, tipoTrabajo: true, prioridad: true, estadoAprobacion: true,
+          responsable: true, responsableExterno: true, tiempoEstimado: true, monto: true,
+          fechaInicioReal: true, fechaFinReal: true, comentarios: true, centroCostoId: true,
+          centroCosto: { select: { id: true, codigo: true, nombre: true } },
+          fotosAntes: true, fotosDespues: true, cotizaciones: true,
+          otsVinculadas: true, scsVinculadas: true,
+          _count: { select: { materiales: true, herramientas: true, tareas: true, personal: true, documentos: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+      proyectosRaw.push(...fallbackRaw)
     }
 
     // En la vista de lista, ocultamos base64 pesados
     const proyectos = proyectosRaw.map((p) => stripBase64(p))
+    setProyectosListCache(cacheKey, proyectos)
     return NextResponse.json(proyectos)
   } catch (error) {
     console.error('Error fetching proyectos:', error)
@@ -420,8 +422,10 @@ export async function POST(request: NextRequest) {
     return apiError('Sin permisos', 403)
   }
   try {
-    // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    // Auto-migrar columnas faltantes (idempotente, cacheada por proceso)
+    await runOnce('schema:proyecto', ensureColumns)
+    // Invalidar caché del listado (nuevo proyecto)
+    clearProyectosListCache()
 
     const data = await request.json()
 

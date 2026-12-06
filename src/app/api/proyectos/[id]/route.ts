@@ -3,6 +3,8 @@ import { db } from '@/lib/db'
 import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError, handlePrismaError } from '@/lib/api-helpers'
 import { backupProyectoToDrive } from '@/lib/backup-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -61,7 +63,7 @@ export async function GET(
     return apiError('Sin permisos', 403)
   }
   try {
-    await ensureColumns()
+    await runOnce('schema:proyecto', ensureColumns)
 
     const { id } = await params
     const proyecto = await db.proyecto.findUnique({
@@ -98,7 +100,9 @@ export async function PUT(
     return apiError('Sin permisos', 403)
   }
   try {
-    await ensureColumns()
+    await runOnce('schema:proyecto', ensureColumns)
+    // Invalidar caché del listado (proyecto modificado)
+    clearProyectosListCache()
 
     const { id } = await params
     const data = await request.json()
@@ -358,7 +362,9 @@ export async function DELETE(
     return apiError('Sin permisos', 403)
   }
   try {
-    await ensureColumns()
+    await runOnce('schema:proyecto', ensureColumns)
+    // Invalidar caché del listado (proyecto eliminado)
+    clearProyectosListCache()
 
     const { id } = await params
 

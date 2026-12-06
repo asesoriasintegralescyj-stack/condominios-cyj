@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError } from '@/lib/api-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -43,7 +45,9 @@ export async function GET(request: NextRequest) {
   }
   try {
     // Auto-migrar columnas de aprobación
-    await ensureApprovalColumns()
+    // (clave DEDICADA: usar 'schema:ordenTrabajo' colisionaría con el guard COMPLETO
+    //  de ordenes-trabajo/route.ts y dejaría sin ejecutar FK/índices/backfill)
+    await runOnce('schema:ordenTrabajoAprobacion', ensureApprovalColumns)
 
     const searchParams = request.nextUrl.searchParams
     const estadoFiltro = searchParams.get('estado') || 'all' // Pendiente, Aprobada, Rechazada, all
@@ -123,7 +127,11 @@ export async function POST(request: NextRequest) {
   }
   try {
     // Auto-migrar columnas de aprobación
-    await ensureApprovalColumns()
+    // (clave DEDICADA: usar 'schema:ordenTrabajo' colisionaría con el guard COMPLETO
+    //  de ordenes-trabajo/route.ts y dejaría sin ejecutar FK/índices/backfill)
+    await runOnce('schema:ordenTrabajoAprobacion', ensureApprovalColumns)
+    // La aprobación cambia el estadoAprobacion de la OT visible en el listado de proyectos
+    clearProyectosListCache()
 
     const data = await request.json()
     const { otId, accion, observaciones } = data

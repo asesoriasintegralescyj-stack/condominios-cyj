@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError } from '@/lib/api-helpers'
 import { backupOTToDrive } from '@/lib/backup-helpers'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -124,6 +125,8 @@ export async function PUT(
     return apiError('Sin permisos', 403)
   }
   try {
+    // El estado/aprobación de la OT se refleja en las vinculaciones del listado de proyectos
+    clearProyectosListCache()
     const { id } = await params
     const data = await request.json()
     
@@ -451,6 +454,8 @@ export async function DELETE(
     return apiError('Sin permisos', 403)
   }
   try {
+    // La OT eliminada desaparece de las vinculaciones del listado de proyectos
+    clearProyectosListCache()
     const { id } = await params
     
     // Delete related records first

@@ -3,7 +3,7 @@
  * Condominio Laguna Norte - Sistema de Gestión v2
  */
 
-import { db, withRetry } from '@/lib/db';
+import { db, withRetry, pgQuery } from '@/lib/db';
 import { randomBytes, randomInt, createCipheriv, createDecipheriv, createHash, scryptSync } from 'crypto';
 import { cookies } from 'next/headers';
 import * as bcrypt from 'bcrypt';
@@ -203,7 +203,8 @@ export async function createSession(userId: string, userAgent?: string, ip?: str
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
   
-  await db.$executeRawUnsafe(`INSERT INTO "Session" ("id", "userId", "token", "expiresAt", "userAgent", "ip") VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5)`, userId, token, expiresAt, userAgent || null, ip || null);
+  // P19: pg nativo
+  await pgQuery(`INSERT INTO "Session" ("id", "userId", "token", "expiresAt", "userAgent", "ip") VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5)`, [userId, token, expiresAt, userAgent || null, ip || null]);
   
   return token;
 }
@@ -213,10 +214,85 @@ export async function createSession(userId: string, userAgent?: string, ip?: str
  */
 export async function verifySession(token: string): Promise<{ userId: string; user: SafeUser } | null> {
   if (!token) return null;
-  
+
+  // pg nativo (pool propio) en vez de Prisma+pgbouncer: la misma query baja de
+  // ~700ms a ~200ms (1 round-trip) — P17: beneficioso para TODAS las rutas API.
+  try {
+    const rows = await pgQuery<any>(`
+      SELECT s.*, u."id" as u_id, u."email" as u_email, u."nombre" as u_nombre, u."apellido" as u_apellido,
+             u."rut" as u_rut, u."telefono" as u_telefono, u."direccion" as u_direccion, u."rol" as u_rol,
+             u."permisos" as u_permisos, u."activo" as u_activo, u."emailVerificado" as u_emailVerificado,
+             u."ultimoAcceso" as u_ultimoAcceso, u."intentosLogin" as u_intentosLogin, u."bloqueadoHasta" as u_bloqueadoHasta,
+             u."twoFactorEnabled" as u_twoFactorEnabled, u."createdAt" as u_createdAt, u."updatedAt" as u_updatedAt
+      FROM "Session" s
+      JOIN "User" u ON s."userId" = u."id"
+      WHERE s."token" = $1 AND s."expiresAt" > NOW()
+      LIMIT 1
+    `, [token]);
+
+    const sessionRow = rows && rows[0];
+    if (!sessionRow) return null;
+
+    // Normalizar permisos: pg deserializa jsonb a objeto, Prisma lo entregaba string
+    let permisos: any = sessionRow.u_permisos;
+    if (typeof permisos === 'string') {
+      try { permisos = JSON.parse(permisos); } catch { permisos = null; }
+    }
+
+    const session = {
+      userId: sessionRow.userId,
+      expiresAt: new Date(sessionRow.expiresAt),
+      user: {
+        id: sessionRow.u_id,
+        email: sessionRow.u_email,
+        nombre: sessionRow.u_nombre,
+        apellido: sessionRow.u_apellido,
+        rut: sessionRow.u_rut,
+        telefono: sessionRow.u_telefono,
+        direccion: sessionRow.u_direccion,
+        rol: sessionRow.u_rol,
+        permisos,
+        activo: sessionRow.u_activo,
+        emailVerificado: sessionRow.u_emailVerificado,
+        ultimoAcceso: sessionRow.u_ultimoAcceso,
+        intentosLogin: sessionRow.u_intentosLogin,
+        bloqueadoHasta: sessionRow.u_bloqueadoHasta ? new Date(sessionRow.u_bloqueadoHasta) : null,
+        twoFactorEnabled: sessionRow.u_twoFactorEnabled,
+        createdAt: sessionRow.u_createdAt,
+        updatedAt: sessionRow.u_updatedAt,
+      }
+    };
+
+    // Verificar si el usuario está activo
+    if (!session.user.activo) {
+      await db.session.delete({ where: { token } }).catch(() => {});
+      return null;
+    }
+
+    // OPTIMIZACIÓN: actualizar ultimoAcceso solo si pasaron 5+ minutos.
+    const UPTIME_REFRESH_MS = 5 * 60 * 1000;
+    const lastSeen = session.user.ultimoAcceso instanceof Date ? session.user.ultimoAcceso.getTime() : 0;
+    if (Date.now() - lastSeen > UPTIME_REFRESH_MS) {
+      db.user.update({
+        where: { id: session.userId },
+        data: { ultimoAcceso: new Date() },
+      }).catch((err) => console.error('Error actualizando ultimoAcceso:', err));
+    }
+
+    return {
+      userId: session.userId,
+      user: session.user as SafeUser,
+    };
+  } catch (e) {
+    console.error('[auth] verifySession (pg) falló, usando Prisma:', (e as any).message);
+    return await verifySessionPrisma(token);
+  }
+}
+
+/** Ruta de respaldo con el motor Prisma (si el pool pg presenta problemas) */
+async function verifySessionPrisma(token: string): Promise<{ userId: string; user: SafeUser } | null> {
   // Usar queryRaw en vez de db.session.findUnique (que requiere relaciones)
   // Envuelto en withRetry para reintentar si el pool de conexiones está saturado
-  // FIX P4: Filtrar expiresAt > NOW() en SQL — sesiones expiradas nunca se retornan
   const sessions = await withRetry(() => db.$queryRawUnsafe(`
     SELECT s.*, u."id" as u_id, u."email" as u_email, u."nombre" as u_nombre, u."apellido" as u_apellido,
            u."rut" as u_rut, u."telefono" as u_telefono, u."direccion" as u_direccion, u."rol" as u_rol,
@@ -234,6 +310,7 @@ export async function verifySession(token: string): Promise<{ userId: string; us
 
   const session = {
     userId: sessionRow.userId,
+    expiresAt: sessionRow.expiresAt,
     user: {
       id: sessionRow.u_id,
       email: sessionRow.u_email,
@@ -257,7 +334,11 @@ export async function verifySession(token: string): Promise<{ userId: string; us
   
   if (!session) return null;
   
-  // La expiración ya se filtró en SQL (AND s."expiresAt" > NOW())
+  // Verificar expiración
+  if (session.expiresAt < new Date()) {
+    await db.session.delete({ where: { token } });
+    return null;
+  }
   
   // Verificar si el usuario está activo
   if (!session.user.activo) {
@@ -265,10 +346,12 @@ export async function verifySession(token: string): Promise<{ userId: string; us
     return null;
   }
   
-  // Actualizar último acceso — throttle cada 5 min para reducir writes en DB
-  const lastAccess = session.user.ultimoAcceso ? new Date(session.user.ultimoAcceso) : null;
-  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-  if (!lastAccess || lastAccess < fiveMinutesAgo) {
+  // OPTIMIZACIÓN: actualizar ultimoAcceso solo si pasaron 5+ minutos.
+  // Antes se actualizaba en TODA request autenticada: 1 write extra que
+  // competía por la única conexión del pool (connection_limit=1).
+  const UPTIME_REFRESH_MS = 5 * 60 * 1000;
+  const lastSeen = session.user.ultimoAcceso instanceof Date ? session.user.ultimoAcceso.getTime() : 0;
+  if (Date.now() - lastSeen > UPTIME_REFRESH_MS) {
     db.user.update({
       where: { id: session.userId },
       data: { ultimoAcceso: new Date() },
@@ -311,15 +394,13 @@ export async function getCurrentSession(): Promise<SessionWithPermisos | null> {
   const result = await verifySession(token);
   if (!result) return null;
   
-  // Obtener los permisos personalizados del usuario desde DB
-  const userRecord = await db.user.findUnique({
-    where: { id: result.userId },
-    select: { permisos: true },
-  });
-  
+  // OPTIMIZACIÓN: el SELECT de verifySession ya hace JOIN con "User" y trae
+  // u_permisos, así que NO hace falta re-consultar la DB por los permisos
+  // (antes: +1 query en TODAS las llamadas API del sistema).
   return {
-    ...result,
-    userPermisos: userRecord?.permisos || null,
+    userId: result.userId,
+    user: result.user,
+    userPermisos: result.user.permisos || null,
   };
 }
 
@@ -339,7 +420,9 @@ export async function setSessionCookie(token: string): Promise<void> {
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    // 'strict': la cookie no viaja en navegaciones cross-site (protección CSRF extendida).
+    // Efecto esperado: un enlace externo (p. ej. mail) pide re-login una sola vez.
+    sameSite: 'strict',
     maxAge: SESSION_DURATION_MS / 1000,
     path: '/',
   });
@@ -369,8 +452,8 @@ export async function authenticateUser(
   userAgent?: string,
   ip?: string
 ): Promise<{ success: boolean; error?: string; token?: string }> {
-  // Usar queryRaw para evitar problemas de compatibilidad del Prisma client
-  const users = await withRetry(() => db.$queryRawUnsafe(`SELECT * FROM "User" WHERE email = $1 LIMIT 1`, email.toLowerCase()) as any[])
+  // P19: pg nativo (Prisma+pgbouncer encendía el engine en frío: login 5-8s; con pg ~1.5s)
+  const users = await pgQuery<any>(`SELECT * FROM "User" WHERE email = $1 LIMIT 1`, [email.toLowerCase()])
   const user = users[0]
   
   // Usuario no encontrado
@@ -378,9 +461,10 @@ export async function authenticateUser(
     return { success: false, error: 'Credenciales inválidas' };
   }
   
-  // Verificar si está bloqueado
-  if (user.bloqueadoHasta && user.bloqueadoHasta > new Date()) {
-    const minutosRestantes = Math.ceil((user.bloqueadoHasta.getTime() - Date.now()) / 60000);
+  // Verificar si está bloqueado (pg entrega timestamps como Date)
+  const bloqueado = user.bloqueadoHasta instanceof Date ? user.bloqueadoHasta : (user.bloqueadoHasta ? new Date(user.bloqueadoHasta) : null);
+  if (bloqueado && bloqueado > new Date()) {
+    const minutosRestantes = Math.ceil((bloqueado.getTime() - Date.now()) / 60000);
     return { 
       success: false, 
       error: `Cuenta bloqueada. Intente nuevamente en ${minutosRestantes} minutos.` 
@@ -397,11 +481,11 @@ export async function authenticateUser(
   
   if (!validPassword) {
     // Incrementar intentos fallidos
-    const intentos = user.intentosLogin + 1;
+    const intentos = (user.intentosLogin ?? 0) + 1;
     
     if (intentos >= MAX_LOGIN_ATTEMPTS) {
       // Bloquear cuenta
-      await db.$executeRawUnsafe(`UPDATE "User" SET "intentosLogin" = $1, "bloqueadoHasta" = $2 WHERE "id" = $3`, intentos, new Date(Date.now() + LOCKOUT_DURATION_MS), user.id);
+      await pgQuery(`UPDATE "User" SET "intentosLogin" = $1, "bloqueadoHasta" = $2 WHERE "id" = $3`, [intentos, new Date(Date.now() + LOCKOUT_DURATION_MS), user.id]);
       
       // Registrar en logs
       await logAction(user.id, 'login_blocked', 'User', user.id, null, null, ip, userAgent);
@@ -412,7 +496,7 @@ export async function authenticateUser(
       };
     }
     
-    await db.$executeRawUnsafe(`UPDATE "User" SET "intentosLogin" = $1 WHERE "id" = $2`, intentos, user.id);
+    await pgQuery(`UPDATE "User" SET "intentosLogin" = $1 WHERE "id" = $2`, [intentos, user.id]);
     
     const intentosRestantes = MAX_LOGIN_ATTEMPTS - intentos;
     return { 
@@ -422,7 +506,7 @@ export async function authenticateUser(
   }
   
   // Login exitoso - resetear intentos
-  await db.$executeRawUnsafe(`UPDATE "User" SET "intentosLogin" = 0, "bloqueadoHasta" = NULL WHERE "id" = $1`, user.id);
+  await pgQuery(`UPDATE "User" SET "intentosLogin" = 0, "bloqueadoHasta" = NULL WHERE "id" = $1`, [user.id]);
   
   // Crear sesión
   const token = await createSession(user.id, userAgent, ip);
@@ -451,18 +535,21 @@ export async function logAction(
   userAgent?: string
 ): Promise<void> {
   try {
-    await db.logAuditoria.create({
-      data: {
+    // P19: pg nativo (evita encender el engine Prisma por solo escribir el log)
+    await pgQuery(
+      `INSERT INTO "LogAuditoria" ("id", "userId", "accion", "entidad", "entidadId", "datosAntes", "datosDespues", "ip", "userAgent", "createdAt")
+       VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
+      [
         userId,
         accion,
         entidad,
-        entidadId,
-        datosAntes: datosAntes ? JSON.stringify(datosAntes) : null,
-        datosDespues: datosDespues ? JSON.stringify(datosDespues) : null,
-        ip,
-        userAgent,
-      },
-    });
+        entidadId ?? null,
+        datosAntes ? JSON.stringify(datosAntes) : null,
+        datosDespues ? JSON.stringify(datosDespues) : null,
+        ip ?? null,
+        userAgent ?? null,
+      ]
+    );
   } catch (error) {
     console.error('Error logging action:', error);
   }

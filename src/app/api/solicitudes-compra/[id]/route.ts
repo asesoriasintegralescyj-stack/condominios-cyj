@@ -4,6 +4,8 @@ import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError, handlePrismaError } from '@/lib/api-helpers'
 import type { MaterialSolicitud } from '@/lib/email-solicitud-compra'
 import { backupSolicitudToDrive } from '@/lib/backup-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 /** Auto-migra columnas faltantes en SolicitudCompra (idempotente) */
 async function ensureColumns() {
@@ -102,7 +104,9 @@ export async function PUT(request: NextRequest, { params }: Context) {
 
   try {
     // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    await runOnce('schema:solicitudCompra', ensureColumns)
+    // El estado/etapa de la SC se refleja en las vinculaciones del listado de proyectos
+    clearProyectosListCache()
 
     const { id } = await params
     const body = await request.json()

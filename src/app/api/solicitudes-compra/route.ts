@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, pgQuery } from '@/lib/db'
 import { getCurrentSession } from '@/lib/auth'
 import { apiError, handlePrismaError } from '@/lib/api-helpers'
 import {
@@ -7,6 +7,8 @@ import {
   type MaterialSolicitud,
 } from '@/lib/email-solicitud-compra'
 import { backupSolicitudToDrive } from '@/lib/backup-helpers'
+import { runOnce } from '@/lib/schema-guard'
+import { clearProyectosListCache } from '@/lib/proyectos-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -18,6 +20,7 @@ const CONDOMINIO_LAGUNA_NORTE = 'cmo9f3x7j0000ktyeb0rzhwt9'
  * Esto es necesario cuando el Prisma schema se actualiza pero la BD no.
  * Se ejecuta una sola vez (las columnas se verifican antes de agregar).
  */
+// P18: auto-migración con pg nativo (1 round-trip de catálogo en frío)
 async function ensureColumns() {
   const cols: { name: string; type: string; default?: string }[] = [
     { name: 'moneda', type: 'TEXT', default: "'CLP'" },
@@ -28,40 +31,46 @@ async function ensureColumns() {
     { name: 'centroCostoId', type: 'TEXT' },
     { name: 'submittedAt', type: 'TIMESTAMPTZ' },
   ]
-  for (const col of cols) {
-    try {
-      const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-        `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='SolicitudCompra' AND column_name='${col.name}')`
-      )
-      if (!r[0]?.exists) {
+  try {
+    const rows = await pgQuery<{ column_name: string | null; index_name: string | null }>(
+      `SELECT column_name::text AS column_name, null::text AS index_name
+         FROM information_schema.columns WHERE table_name='SolicitudCompra'
+      UNION ALL
+      SELECT null::text, indexname::text FROM pg_indexes
+         WHERE indexname IN ('SolicitudCompra_proyectoId_idx','SolicitudCompra_otId_idx','SolicitudCompra_centroCostoId_idx')`
+    )
+    const colSet = new Set(rows.map(r => r.column_name).filter(Boolean) as string[])
+    const idxSet = new Set(rows.map(r => r.index_name).filter(Boolean) as string[])
+
+    for (const col of cols) {
+      if (!colSet.has(col.name)) {
         const def = col.default ? ` DEFAULT ${col.default}` : ''
-        await db.$executeRawUnsafe(
-          `ALTER TABLE "SolicitudCompra" ADD COLUMN "${col.name}" ${col.type}${def}`
-        )
-        console.log(`[ensureColumns] Columna ${col.name} agregada`)
+        try {
+          await pgQuery(`ALTER TABLE "SolicitudCompra" ADD COLUMN "${col.name}" ${col.type}${def}`)
+          console.log(`[ensureColumns] Columna ${col.name} agregada`)
+        } catch (e: any) {
+          if (!/already exists/i.test(String(e?.message))) {
+            console.warn(`[ensureColumns] Error con ${col.name}:`, e?.message)
+          }
+        }
       }
-    } catch (e) {
-      console.warn(`[ensureColumns] Error con ${col.name}:`, e)
     }
-  }
-  // Índices
-  const idxs = [
-    { name: 'SolicitudCompra_proyectoId_idx', on: '"SolicitudCompra"("proyectoId")' },
-    { name: 'SolicitudCompra_otId_idx', on: '"SolicitudCompra"("otId")' },
-    { name: 'SolicitudCompra_centroCostoId_idx', on: '"SolicitudCompra"("centroCostoId")' },
-  ]
-  for (const idx of idxs) {
-    try {
-      const r = await db.$queryRawUnsafe<[{ exists: boolean }]>(
-        `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='${idx.name}')`
-      )
-      if (!r[0]?.exists) {
-        await db.$executeRawUnsafe(`CREATE INDEX "${idx.name}" ON ${idx.on}`)
-        console.log(`[ensureColumns] Índice ${idx.name} creado`)
+
+    const idxs = [
+      { name: 'SolicitudCompra_proyectoId_idx', on: '"SolicitudCompra"("proyectoId")' },
+      { name: 'SolicitudCompra_otId_idx', on: '"SolicitudCompra"("otId")' },
+      { name: 'SolicitudCompra_centroCostoId_idx', on: '"SolicitudCompra"("centroCostoId")' },
+    ]
+    for (const idx of idxs) {
+      if (!idxSet.has(idx.name)) {
+        try {
+          await pgQuery(`CREATE INDEX "${idx.name}" ON ${idx.on}`)
+          console.log(`[ensureColumns] Índice ${idx.name} creado`)
+        } catch { /* ignore */ }
       }
-    } catch (e) {
-      console.warn(`[ensureColumns] Error con índice ${idx.name}:`, e)
     }
+  } catch (e) {
+    console.warn('[ensureColumns SC] Falló catalogación pg, sin cambios:', (e as any)?.message)
   }
 }
 
@@ -74,7 +83,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    await runOnce('schema:solicitudCompra', ensureColumns)
 
     const searchParams = request.nextUrl.searchParams
     const search = searchParams.get('search') || ''
@@ -94,9 +103,9 @@ export async function GET(request: NextRequest) {
     // Filtro por rol:
     // - admin, supervisor, auditor: ven todas
     // - usuario, personal: solo las que crearon ellos
-    if (session.user.rol !== 'admin' && session.user.rol !== 'supervisor' && session.user.rol !== 'auditor') {
-      where.solicitadoPorId = session.userId
-    }
+    const soloPropias = session.user.rol !== 'admin' && session.user.rol !== 'supervisor' && session.user.rol !== 'auditor'
+    // (para el fallback Prisma de más abajo)
+    if (soloPropias) where.solicitadoPorId = session.userId
 
     if (estado) where.estado = estado
     if (prioridad) where.prioridad = prioridad
@@ -123,10 +132,36 @@ export async function GET(request: NextRequest) {
       ]
     }
 
-    const solicitudes = await db.solicitudCompra.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-    })
+    // P18: pg nativo (misma data: 2.1s → ~300ms; Prisma+pgbouncer multiplicaba latencia)
+    let solicitudes: any[]
+    try {
+      const parts: string[] = ['"condominioId" = $1']
+      const params: unknown[] = [CONDOMINIO_LAGUNA_NORTE]
+      if (soloPropias) { params.push(session.userId); parts.push(`"solicitadoPorId" = $${params.length}`) }
+      if (estado) { params.push(estado); parts.push(`"estado" = $${params.length}`) }
+      if (prioridad) { params.push(prioridad); parts.push(`"prioridad" = $${params.length}`) }
+      if (origenTipo) { params.push(origenTipo); parts.push(`"origenTipo" = $${params.length}`) }
+      if (proyectoId) { params.push(proyectoId); parts.push(`"proyectoId" = $${params.length}`) }
+      if (otId) { params.push(otId); parts.push(`"otId" = $${params.length}`) }
+      if (centroCostoId) { params.push(centroCostoId); parts.push(`"centroCostoId" = $${params.length}`) }
+      if (fechaDesde) { params.push(new Date(fechaDesde)); parts.push(`"fechaSolicitud" >= $${params.length}`) }
+      if (fechaHasta) { params.push(new Date(fechaHasta + 'T23:59:59.999Z')); parts.push(`"fechaSolicitud" <= $${params.length}`) }
+      if (search) {
+        params.push(`%${search}%`)
+        const p = params.length
+        parts.push(`("codigo" ILIKE $${p} OR "titulo" ILIKE $${p} OR "descripcion" ILIKE $${p} OR "solicitadoPor" ILIKE $${p} OR "proyectoNombre" ILIKE $${p} OR "otCodigo" ILIKE $${p})`)
+      }
+      solicitudes = await pgQuery<any[]>(
+        `SELECT * FROM "SolicitudCompra" WHERE ${parts.join(' AND ')} ORDER BY "createdAt" DESC`,
+        params
+      )
+    } catch (pgErr: any) {
+      console.warn('[SC GET] pg nativo falló, usando Prisma:', pgErr.message?.slice(0, 100))
+      solicitudes = await db.solicitudCompra.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+      })
+    }
 
     // Parse materiales JSON for client convenience
     const parsed = solicitudes.map((s) => ({
@@ -149,7 +184,7 @@ export async function POST(request: NextRequest) {
 
   try {
     // Auto-migrar columnas faltantes (idempotente)
-    await ensureColumns()
+    await runOnce('schema:solicitudCompra', ensureColumns)
 
     const body = await request.json()
 
@@ -283,6 +318,7 @@ export async function POST(request: NextRequest) {
       // ─── Actualizar proyecto con la SC vinculada ───
       try {
         // Usar raw SQL para leer scsVinculadas (Prisma select puede fallar si columna no existe)
+        clearProyectosListCache()
         const [proyectoRow] = await db.$queryRawUnsafe<{ scsVinculadas: string | null }[]>(
           `SELECT "scsVinculadas" FROM "Proyecto" WHERE "id" = $1`,
           solicitud.origenId

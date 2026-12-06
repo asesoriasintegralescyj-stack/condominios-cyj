@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client'
+import { Pool as PgPool } from 'pg'
 
 // Force reload after database reset - v2
 const globalForPrisma = globalThis as unknown as {
@@ -8,25 +9,27 @@ const globalForPrisma = globalThis as unknown as {
 // Singleton correcto: reutilizar la instancia en desarrollo para evitar
 // quedarse sin conexiones durante hot-reload de Next.js.
 //
-// OPTIMIZADO: En producción (Vercel + Aiven) usamos connection_limit=1
-// para evitar saturar el pool de conexiones de Aiven.
-// Cada serverless function usa su propia conexión, y con múltiples
-// funciones ejecutándose en paralelo, un límite mayor causa:
-// "remaining connection slots are reserved for SUPERUSER"
-//
-// Antes: connection_limit=3 (causaba saturación)
-// Ahora: connection_limit=1 (una conexión por función, más seguro)
+// OPTIMIZADO: Migrado de Aiven a Neon (pooler/transaction-mode via pgbouncer).
+// El host "-pooler" de Neon multiplexa clientes sobre un pool pequeño de
+// conexiones reales, por lo que un connection_limit mayor ya NO satura la BD.
+// connection_limit=1 serializaba TODAS las queries del proceso (y las
+// rutas API hacían 15+ round-trips de esquema en cada request => 3-10s).
+// Ahora: connection_limit=5 (en Vercel, por instancia; tráfico real es bajo)
 const databaseUrl = process.env.DATABASE_URL || ''
-const connectionLimit = 1
-const poolTimeout = 30
+const connectionLimit = 5
+const poolTimeout = 15
+// OJO: Neon usa pooler (pgbouncer en transaction mode). Prisma necesita el flag
+// `pgbouncer=true` para deshabilitar prepared statements (fallan/reintentan en
+// transaction pooling y añaden segundos por request).
+const usesPgbouncer = /-pooler\./.test(databaseUrl)
 
 const connectionString = databaseUrl.includes('?')
   ? databaseUrl + (
       databaseUrl.includes('connection_limit')
         ? ''
-        : `&connection_limit=${connectionLimit}&pool_timeout=${poolTimeout}`
+        : `&connection_limit=${connectionLimit}&pool_timeout=${poolTimeout}${usesPgbouncer ? '&pgbouncer=true' : ''}`
     )
-  : databaseUrl + `?connection_limit=${connectionLimit}&pool_timeout=${poolTimeout}`
+  : databaseUrl + `?connection_limit=${connectionLimit}&pool_timeout=${poolTimeout}${usesPgbouncer ? '&pgbouncer=true' : ''}`
 
 export const db = globalForPrisma.prisma ?? new PrismaClient({
   log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
@@ -38,6 +41,37 @@ export const db = globalForPrisma.prisma ?? new PrismaClient({
 })
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pool pg DIRECTO (protocolo simple, sin prepared statements):
+// El motor de Prisma (Rust) mostró latencias de 2-9 s en queries con
+// json_build_object/subconsultas vía pgbouncer (Neon transaction mode), mientras
+// node-postgres sobre la misma conexión gratuita entrega ~150 ms. Esta sección
+// ofrece un escape directo para esas queries pesadas.
+// ─────────────────────────────────────────────────────────────────────────────
+
+type GlobalPg = typeof globalThis & { __cyjPgPool?: InstanceType<typeof PgPool> }
+const globalPg = globalThis as GlobalPg
+export const pgPool: InstanceType<typeof PgPool> =
+  globalPg.__cyjPgPool ??
+  new PgPool({
+    connectionString: databaseUrl,
+    max: 5,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 15_000,
+    // pooler de Neon (-pooler): TLS requerido; chain of trust simplificada por proxy
+    ssl: /-pooler\.|\bneon\.tech\b/.test(databaseUrl) ? { rejectUnauthorized: false } : undefined,
+  })
+if (process.env.NODE_ENV !== 'production') globalPg.__cyjPgPool = pgPool
+
+/** Query directa con node-postgres (protocolo simple). Devuelve rows. */
+export async function pgQuery<T = Record<string, unknown>>(
+  sql: string,
+  params: unknown[] = []
+): Promise<T[]> {
+  const res = await pgPool.query(sql, params as any[])
+  return res.rows as T[]
+}
 
 /**
  * Ejecuta una función Prisma con reintentos automáticos.
