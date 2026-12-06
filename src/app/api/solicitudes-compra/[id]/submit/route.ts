@@ -6,6 +6,7 @@ import {
   sendSolicitudCompraEmail,
   type MaterialSolicitud,
 } from '@/lib/email-solicitud-compra'
+import { clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest, { params }: Context) {
         etapaAprobacion: 'Pendiente Supervisor',
       },
     })
+    clearListCache()
 
     // Registrar en historial de aprobación
     await db.historialAprobacionSC.create({

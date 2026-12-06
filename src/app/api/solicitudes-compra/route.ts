@@ -9,6 +9,7 @@ import {
 import { backupSolicitudToDrive } from '@/lib/backup-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
+import { getListCache, setListCache, clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -96,6 +97,12 @@ export async function GET(request: NextRequest) {
     const fechaDesde = searchParams.get('fechaDesde') || ''
     const fechaHasta = searchParams.get('fechaHasta') || ''
 
+    // Paginación opcional (?limit=&offset=). Sin parámetros: lista completa (compatibilidad).
+    const limitRaw = Number(searchParams.get('limit'))
+    const offsetRaw = Number(searchParams.get('offset'))
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 500) : null
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : null
+
     const where: any = {
       condominioId: CONDOMINIO_LAGUNA_NORTE,
     }
@@ -132,6 +139,13 @@ export async function GET(request: NextRequest) {
       ]
     }
 
+    // Caché corta del listado (10 s). Las escrituras la invalidan.
+    const cacheKey = `sc|${search}|${estado}|${prioridad}|${origenTipo}|${proyectoId}|${otId}|${centroCostoId}|${fechaDesde}|${fechaHasta}|${limit ?? ''}|${offset ?? ''}|${soloPropias ? session.userId : 'all'}`
+    const cached = getListCache<any[]>(cacheKey)
+    if (cached) {
+      return NextResponse.json(cached, { headers: { 'X-Cache': 'HIT' } })
+    }
+
     // P18: pg nativo (misma data: 2.1s → ~300ms; Prisma+pgbouncer multiplicaba latencia)
     let solicitudes: any[]
     try {
@@ -151,8 +165,11 @@ export async function GET(request: NextRequest) {
         const p = params.length
         parts.push(`("codigo" ILIKE $${p} OR "titulo" ILIKE $${p} OR "descripcion" ILIKE $${p} OR "solicitadoPor" ILIKE $${p} OR "proyectoNombre" ILIKE $${p} OR "otCodigo" ILIKE $${p})`)
       }
+      const pagination: string[] = []
+      if (limit !== null) { params.push(limit); pagination.push(`LIMIT $${params.length}`) }
+      if (offset !== null) { params.push(offset); pagination.push(`OFFSET $${params.length}`) }
       solicitudes = await pgQuery<any[]>(
-        `SELECT * FROM "SolicitudCompra" WHERE ${parts.join(' AND ')} ORDER BY "createdAt" DESC`,
+        `SELECT * FROM "SolicitudCompra" WHERE ${parts.join(' AND ')} ORDER BY "createdAt" DESC ${pagination.join(' ')}`,
         params
       )
     } catch (pgErr: any) {
@@ -160,6 +177,8 @@ export async function GET(request: NextRequest) {
       solicitudes = await db.solicitudCompra.findMany({
         where,
         orderBy: { createdAt: 'desc' },
+        ...(limit !== null ? { take: limit } : {}),
+        ...(offset !== null ? { skip: offset } : {}),
       })
     }
 
@@ -170,7 +189,8 @@ export async function GET(request: NextRequest) {
       links: safeParseLinks(s.links),
     }))
 
-    return NextResponse.json(parsed)
+    setListCache(cacheKey, parsed)
+    return NextResponse.json(parsed, { headers: { 'X-Cache': 'MISS' } })
   } catch (error) {
     console.error('Error fetching solicitudes de compra:', error)
     return handlePrismaError(error)
@@ -279,6 +299,7 @@ export async function POST(request: NextRequest) {
     }
 
     const solicitud = await db.solicitudCompra.create({ data })
+    clearListCache()
 
     // If the solicitud originated from a Proyecto, fetch the project's
     // fotosAntes / fotosDespues and cotizaciones links so they can be
@@ -391,6 +412,7 @@ export async function POST(request: NextRequest) {
           emailFechaEnvio: new Date(),
         },
       })
+      clearListCache()
     } else if (emailResult.skipped) {
       console.warn(
         `[SolicitudCompra ${codigo}] Email omitido: ${emailResult.error || 'SMTP no configurado'}`

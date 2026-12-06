@@ -5,6 +5,7 @@ import { apiError } from '@/lib/api-helpers'
 import { backupOTToDrive } from '@/lib/backup-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
+import { getListCache, setListCache, clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -154,6 +155,13 @@ export async function GET(request: NextRequest) {
     const filterOrigenTipo = searchParams.get('origenTipo') || ''
     const filterOrigenId = searchParams.get('origenId') || ''
 
+    // Paginación opcional (?limit=&offset=). Sin parámetros se mantiene el
+    // comportamiento histórico (lista completa) para no romper clientes.
+    const limitRaw = Number(searchParams.get('limit'))
+    const offsetRaw = Number(searchParams.get('offset'))
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 500) : null
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : null
+
     // Para rol personal, buscar el registro de Personal por email y filtrar OT
     let personalId: string | null = null
     let personalNombre: string | null = null
@@ -206,6 +214,24 @@ export async function GET(request: NextRequest) {
     }
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
 
+    // Paginación por parámetros posicionales (evita inyección)
+    let pagination = ''
+    if (limit !== null) {
+      params.push(limit)
+      pagination += ` LIMIT $${params.length}`
+    }
+    if (offset !== null) {
+      params.push(offset)
+      pagination += ` OFFSET $${params.length}`
+    }
+
+    // Caché corta del listado (10 s). Las escrituras la invalidan.
+    const cacheKey = `ot|${search}|${filterProyectoId}|${filterOrigenTipo}|${filterOrigenId}|${limit ?? ''}|${offset ?? ''}|${personalId ?? ''}`
+    const cached = getListCache<any[]>(cacheKey)
+    if (cached) {
+      return NextResponse.json(cached, { headers: { 'X-Cache': 'HIT' } })
+    }
+
     // Construir SELECT dinámico - solo columnas que existen
     const selectCols: string[] = [
       '"ot"."id"', '"ot"."otNum"', '"ot"."titulo"', '"ot"."tipo"', '"ot"."prioridad"',
@@ -250,6 +276,7 @@ export async function GET(request: NextRequest) {
       ${proyJoin}
       ${whereClause}
       ORDER BY "ot"."createdAt" DESC
+      ${pagination}
     `
 
     console.log('[OT GET] Ejecutando query raw SQL con params:', params.length)
@@ -308,7 +335,8 @@ export async function GET(request: NextRequest) {
     })
 
     console.log(`[OT GET] ${ordenes.length} OTs cargadas exitosamente`)
-    return NextResponse.json(ordenes)
+    setListCache(cacheKey, ordenes)
+    return NextResponse.json(ordenes, { headers: { 'X-Cache': 'MISS' } })
   } catch (error: any) {
     console.error('[OT GET] Error fetching ordenes:', error)
     const errMsg = error?.message || error?.meta?.message || String(error)
@@ -558,6 +586,7 @@ export async function POST(request: NextRequest) {
 
     // ─── Actualizar proyecto con la OT vinculada ───
     clearProyectosListCache()
+    clearListCache()
     const proyectoIdForLink = (origenTipo === 'Proyecto' && origenId) ? origenId : (proyectoId || null)
     if (proyectoIdForLink) {
       try {

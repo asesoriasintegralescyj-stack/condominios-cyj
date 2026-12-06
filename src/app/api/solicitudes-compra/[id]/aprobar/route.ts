@@ -21,6 +21,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { getCurrentSession, hasPermission, logAction } from '@/lib/auth'
 import { apiError } from '@/lib/api-helpers'
+import { clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -278,6 +279,8 @@ export async function POST(
 
       return s
     })
+
+    clearListCache()
 
     // Log de auditoría
     await logAction(

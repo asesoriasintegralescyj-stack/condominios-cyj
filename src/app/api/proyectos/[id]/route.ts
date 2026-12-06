@@ -5,6 +5,7 @@ import { apiError, handlePrismaError } from '@/lib/api-helpers'
 import { backupProyectoToDrive } from '@/lib/backup-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
+import { clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -103,6 +104,7 @@ export async function PUT(
     await runOnce('schema:proyecto', ensureColumns)
     // Invalidar caché del listado (proyecto modificado)
     clearProyectosListCache()
+    clearListCache()
 
     const { id } = await params
     const data = await request.json()
@@ -365,6 +367,7 @@ export async function DELETE(
     await runOnce('schema:proyecto', ensureColumns)
     // Invalidar caché del listado (proyecto eliminado)
     clearProyectosListCache()
+    clearListCache()
 
     const { id } = await params
 

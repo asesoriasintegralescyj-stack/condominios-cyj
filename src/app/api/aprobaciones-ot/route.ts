@@ -4,6 +4,7 @@ import { getCurrentSession, hasPermission } from '@/lib/auth'
 import { apiError } from '@/lib/api-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
+import { clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -132,6 +133,7 @@ export async function POST(request: NextRequest) {
     await runOnce('schema:ordenTrabajoAprobacion', ensureApprovalColumns)
     // La aprobación cambia el estadoAprobacion de la OT visible en el listado de proyectos
     clearProyectosListCache()
+    clearListCache()
 
     const data = await request.json()
     const { otId, accion, observaciones } = data

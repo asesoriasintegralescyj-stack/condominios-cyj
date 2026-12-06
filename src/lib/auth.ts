@@ -4,6 +4,7 @@
  */
 
 import { db, withRetry, pgQuery } from '@/lib/db';
+import { getCachedSession, setCachedSession, invalidateSession, invalidateSessionsForUser } from '@/lib/session-cache';
 import { randomBytes, randomInt, createCipheriv, createDecipheriv, createHash, scryptSync } from 'crypto';
 import { cookies } from 'next/headers';
 import * as bcrypt from 'bcrypt';
@@ -215,6 +216,13 @@ export async function createSession(userId: string, userAgent?: string, ip?: str
 export async function verifySession(token: string): Promise<{ userId: string; user: SafeUser } | null> {
   if (!token) return null;
 
+  // Caché corta (30 s por instancia): evita 1 round-trip a la base en casi
+  // todos los requests. Se invalida en logout y en cambios de usuario.
+  const cached = getCachedSession(token);
+  if (cached) {
+    return { userId: cached.userId, user: { ...(cached.user as unknown as SafeUser) } };
+  }
+
   // pg nativo (pool propio) en vez de Prisma+pgbouncer: la misma query baja de
   // ~700ms a ~200ms (1 round-trip) — P17: beneficioso para TODAS las rutas API.
   try {
@@ -279,13 +287,17 @@ export async function verifySession(token: string): Promise<{ userId: string; us
       }).catch((err) => console.error('Error actualizando ultimoAcceso:', err));
     }
 
-    return {
+    const result = {
       userId: session.userId,
       user: session.user as SafeUser,
     };
+    setCachedSession(token, { userId: result.userId, user: result.user as unknown as Record<string, any> });
+    return result;
   } catch (e) {
     console.error('[auth] verifySession (pg) falló, usando Prisma:', (e as any).message);
-    return await verifySessionPrisma(token);
+    const result = await verifySessionPrisma(token);
+    if (result) setCachedSession(token, { userId: result.userId, user: result.user as unknown as Record<string, any> });
+    return result;
   }
 }
 
@@ -369,6 +381,7 @@ async function verifySessionPrisma(token: string): Promise<{ userId: string; use
  */
 export async function deleteSession(token: string): Promise<void> {
   if (token) {
+    invalidateSession(token);
     await db.session.deleteMany({ where: { token } });
   }
 }
@@ -722,7 +735,10 @@ export async function updateUser(
     where: { id },
     data: updateData,
   });
-  
+
+  // Reflejar cambios de rol/permisos/estado en la caché de sesiones al instante.
+  invalidateSessionsForUser(id);
+
   // Registrar en logs
   await logAction(updatedBy || null, 'update', 'User', id, userBefore, updateData);
   
@@ -737,7 +753,10 @@ export async function deleteUser(id: string, deletedBy?: string) {
     where: { id },
     data: { activo: false },
   });
-  
+
+  // Un usuario desactivado no debe seguir usando una sesión cacheada.
+  invalidateSessionsForUser(id);
+
   // Registrar en logs
   await logAction(deletedBy || null, 'delete', 'User', id, user, null);
   

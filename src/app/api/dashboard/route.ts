@@ -21,6 +21,7 @@ import { NextResponse } from 'next/server'
 import { db, withRetry, pgQuery } from '@/lib/db'
 import { getCurrentSession } from '@/lib/auth'
 import { apiError, handlePrismaError } from '@/lib/api-helpers'
+import { getListCache, setListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -33,6 +34,13 @@ interface DashboardStatsRow {
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) return apiError('No autenticado', 401);
+
+  // Caché corta (10 s): el dashboard es global y se invalida con cada escritura.
+  const cacheKey = 'dash|global'
+  const cached = getListCache<any>(cacheKey)
+  if (cached) {
+    return NextResponse.json(cached, { headers: { 'X-Cache': 'HIT' } })
+  }
 
   try {
     // ─────────────────────────────────────────────────────────────
@@ -225,13 +233,16 @@ export async function GET() {
         .slice(0, 5),
     };
 
-    return NextResponse.json({
+    const payload = {
       stats,
       solicitudesRecientes,
       recentOT,
       centrosConGasto,
       cumplimientoStats,
-    });
+    };
+
+    setListCache(cacheKey, payload)
+    return NextResponse.json(payload, { headers: { 'X-Cache': 'MISS' } });
   } catch (error) {
     return handlePrismaError(error);
   }

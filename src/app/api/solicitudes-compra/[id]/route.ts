@@ -6,6 +6,7 @@ import type { MaterialSolicitud } from '@/lib/email-solicitud-compra'
 import { backupSolicitudToDrive } from '@/lib/backup-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
+import { clearListCache } from '@/lib/list-cache'
 
 /** Auto-migra columnas faltantes en SolicitudCompra (idempotente) */
 async function ensureColumns() {
@@ -107,6 +108,7 @@ export async function PUT(request: NextRequest, { params }: Context) {
     await runOnce('schema:solicitudCompra', ensureColumns)
     // El estado/etapa de la SC se refleja en las vinculaciones del listado de proyectos
     clearProyectosListCache()
+    clearListCache()
 
     const { id } = await params
     const body = await request.json()
@@ -253,6 +255,7 @@ export async function DELETE(_request: NextRequest, { params }: Context) {
     }
 
     await db.solicitudCompra.delete({ where: { id } })
+    clearListCache()
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('Error deleting solicitud de compra:', error)

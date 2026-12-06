@@ -6,6 +6,7 @@ import {
   sendSolicitudCompraEmail,
   type MaterialSolicitud,
 } from '@/lib/email-solicitud-compra'
+import { clearListCache } from '@/lib/list-cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -117,6 +118,7 @@ export async function POST(_request: NextRequest, { params }: Context) {
         emailFechaEnvio: new Date(),
       },
     })
+    clearListCache()
 
     return NextResponse.json({
       success: true,
