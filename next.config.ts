@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   
   experimental: {
     optimizePackageImports: ['lucide-react', '@tanstack/react-query', 'date-fns'],
+    // Marca la app como actualizada por el flujo de seguridad de Next.js.
+    agentUpgrade: 'security',
   },
 
   images: {
