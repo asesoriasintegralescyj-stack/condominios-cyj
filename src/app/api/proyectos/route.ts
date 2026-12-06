@@ -94,9 +94,10 @@ function stripBase64(proyecto: any) {
     fotosAntes: undefined,
     fotosDespues: undefined,
     cotizaciones: undefined,
-    tieneFotosAntes: fotosAntesCount > 0,
-    tieneFotosDespues: fotosDespuesCount > 0,
-    tieneCotizaciones: cotizacionesCount > 0,
+    // La lista no trae el base64: el SQL ya entrega los flags sin leer la columna.
+    tieneFotosAntes: proyecto.tieneFotosAntes ?? fotosAntesCount > 0,
+    tieneFotosDespues: proyecto.tieneFotosDespues ?? fotosDespuesCount > 0,
+    tieneCotizaciones: proyecto.tieneCotizaciones ?? cotizacionesCount > 0,
     fotosAntesCount,
     fotosDespuesCount,
     cotizacionesCount,
@@ -340,9 +341,9 @@ export async function GET(request: NextRequest) {
         'comentarios', p."comentarios",
         'centroCostoId', p."centroCostoId",
         'centroCosto', CASE WHEN cc."id" IS NULL THEN NULL ELSE json_build_object('id', cc."id", 'codigo', cc."codigo", 'nombre', cc."nombre") END,
-        'fotosAntes', p."fotosAntes",
-        'fotosDespues', p."fotosDespues",
-        'cotizaciones', p."cotizaciones",
+        'tieneFotosAntes', (p."fotosAntes" IS NOT NULL),
+        'tieneFotosDespues', (p."fotosDespues" IS NOT NULL),
+        'tieneCotizaciones', (p."cotizaciones" IS NOT NULL),
         'otsVinculadas', (SELECT COALESCE(json_agg(ot), '[]'::json)::text FROM (
             SELECT ot."id", ot."otNum", ot."titulo", ot."estado",
                    to_char(ot."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
@@ -395,13 +396,29 @@ export async function GET(request: NextRequest) {
           responsable: true, responsableExterno: true, tiempoEstimado: true, monto: true,
           fechaInicioReal: true, fechaFinReal: true, comentarios: true, centroCostoId: true,
           centroCosto: { select: { id: true, codigo: true, nombre: true } },
-          fotosAntes: true, fotosDespues: true, cotizaciones: true,
           otsVinculadas: true, scsVinculadas: true,
           _count: { select: { materiales: true, herramientas: true, tareas: true, personal: true, documentos: true } },
         },
         orderBy: { createdAt: 'desc' },
       })
       proyectosRaw.push(...fallbackRaw)
+
+      // Flags de fotos/cotizaciones sin traer el base64 (fallback rara vez usado)
+      try {
+        const ids = fallbackRaw.map((p: any) => p.id)
+        if (ids.length > 0) {
+          const flags = await pgQuery<{ id: string; fa: boolean; fd: boolean; cot: boolean }>(
+            `SELECT "id", ("fotosAntes" IS NOT NULL) AS fa, ("fotosDespues" IS NOT NULL) AS fd, ("cotizaciones" IS NOT NULL) AS cot
+             FROM "Proyecto" WHERE "id" = ANY($1::text[])`,
+            [ids]
+          )
+          const map = new Map(flags.map(f => [f.id, f]))
+          for (const p of fallbackRaw as any[]) {
+            const f = map.get(p.id)
+            if (f) { p.tieneFotosAntes = f.fa; p.tieneFotosDespues = f.fd; p.tieneCotizaciones = f.cot }
+          }
+        }
+      } catch { /* si falla, los flags quedan en false; la lista sigue funcionando */ }
     }
 
     // En la vista de lista, ocultamos base64 pesados
