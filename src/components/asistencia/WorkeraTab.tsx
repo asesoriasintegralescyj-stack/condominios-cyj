@@ -64,6 +64,34 @@ interface ConnectionState {
 const DEFAULT_SCHEDULES: Record<string, Record<string, Record<string,string>>> = {"Cesar Adasme":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 16:10","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"08:00 a 11:40"}},"Erik Arteaga":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Marie Dornei":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Jeantelus Fleurissaint":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Francisco Fuentes":{"Normal":{"Lunes":"09:00 a 18:30","Martes":"09:00 a 18:30","Miércoles":"09:00 a 18:30","Jueves":"09:00 a 18:30","Viernes":"08:00 a 16:30","Sábado":"Libre"},"Escolar":{"Lunes":"08:00 a 17:30","Martes":"08:00 a 17:30","Miércoles":"08:00 a 17:30","Jueves":"08:00 a 17:30","Viernes":"08:00 a 15:30","Sábado":"Libre"}},"Chris Godoy":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Pablo Toro":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Alfredo Muñoz":{"Turno 1":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"13:00 a 21:00"}},"Luis Garcia":{"Turno 1":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"13:00 a 21:00"}},"Luis Torres":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"}},"Jose Venegas":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Carlos Zamorano":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Macario Manriquez":{"Turno 1":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}}};
 
 const DAY_NAME_ES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+function getISOWeek(d: Date){
+  const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+  return Math.ceil((((date.getTime()-yearStart.getTime())/86400000)+1)/7);
+}
+function pickTurnoForDate(sched: Record<string, Record<string,string>>, date: Date, selected: string){
+  const keys = Object.keys(sched||{});
+  if(!keys.length) return { turnoKey: selected, turnoMap: {} as Record<string,string> };
+  // explicit selection
+  if(selected && selected !== 'Auto' && sched[selected]) return { turnoKey: selected, turnoMap: sched[selected] };
+  // if only one schedule (Normal/Escolar) use it
+  if(keys.length === 1) return { turnoKey: keys[0], turnoMap: sched[keys[0]] };
+  // prefer Normal/Escolar if present and no Turno 1/2 mix
+  const hasTurnos = keys.some(k=>/turnos*1/i.test(k)) && keys.some(k=>/turnos*2/i.test(k));
+  if(hasTurnos){
+    const week = getISOWeek(date);
+    const useTurno1 = week % 2 === 1; // odd weeks Turno 1, even Turno 2
+    const t1 = keys.find(k=>/turnos*1/i.test(k)) || keys[0];
+    const t2 = keys.find(k=>/turnos*2/i.test(k)) || keys[1] || keys[0];
+    const turnoKey = useTurno1 ? t1 : t2;
+    return { turnoKey, turnoMap: sched[turnoKey] || {} };
+  }
+  // fallback
+  const k = sched['Normal'] ? 'Normal' : keys[0];
+  return { turnoKey: k, turnoMap: sched[k] || {} };
+}
 function normalizeName(v:string){ return v.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/s+/g,' ').trim(); }
 function findScheduleForWorker(name:string){ const n=normalizeName(name); let bestKey=''; let bestScore=0; for(const k of Object.keys(DEFAULT_SCHEDULES)){ const nk=normalizeName(k); const kt=nk.split(' ').filter(Boolean); const nt=n.split(' ').filter(Boolean); const score=kt.filter((t:string)=>nt.includes(t)).length; if(score>bestScore){ bestScore=score; bestKey=k; } } return bestScore>=2 ? { key: bestKey, sched: (DEFAULT_SCHEDULES as any)[bestKey] } : null; }
 function parseScheduleRange(v:string){ if(!v) return null; const m=v.match(/(d{1,2}:d{2})s*as*(d{1,2}:d{2})/i); if(!m) return null; return {start:m[1], end:m[2]}; }
@@ -120,7 +148,7 @@ export default function WorkeraTab() {
   const [workDaysCycle, setWorkDaysCycle] = useState(4)
   const [restDaysCycle, setRestDaysCycle] = useState(4)
   const [cycleStartDate, setCycleStartDate] = useState('')
-  const [selectedTurno, setSelectedTurno] = useState('Turno 1')
+  const [selectedTurno, setSelectedTurno] = useState('Auto')
   const [reportLoading, setReportLoading] = useState(false)
   const [reportRows, setReportRows] = useState<any[]>([])
   const [reportWorkerFilter, setReportWorkerFilter] = useState('all')
@@ -235,6 +263,13 @@ export default function WorkeraTab() {
       setAttendanceLoading(false)
     }
   }, [dateFrom, dateTo, selectedEmployeeCode, selectedBranch])
+
+  // Auto-conectar si hay credenciales guardadas
+  useEffect(() => {
+    if (checkHasCredentials() && connection.status === 'idle') {
+      handleTestConnection()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-load on connect
   useEffect(() => {
@@ -374,18 +409,20 @@ export default function WorkeraTab() {
 
           if (schedMatch && !cycleStartDate) {
             const dayName = DAY_NAME_ES[shiftStart.getDay()]
-            const turnoMap = (schedMatch as any).sched[selectedTurno] || Object.values((schedMatch as any).sched)[0] || {}
+            const picked = pickTurnoForDate((schedMatch as any).sched, shiftStart, selectedTurno)
+            const turnoMap = picked.turnoMap as any
             const rangeRaw = (turnoMap as any)[dayName] || ''
+            const turnoLabel = picked.turnoKey ? ` [${picked.turnoKey}]` : ''
             const range = parseScheduleRange(rangeRaw)
             if (!range || /libre/i.test(rangeRaw)) {
               isFreeDay = true
-              scheduleLabel = rangeRaw || 'Libre'
+              scheduleLabel = (rangeRaw || 'Libre') + turnoLabel
             } else {
               const [sh,sm]=range.start.split(':').map(Number); const [eh,em]=range.end.split(':').map(Number)
               shiftStartAdj = new Date(shiftStart.getFullYear(), shiftStart.getMonth(), shiftStart.getDate(), sh||0, sm||0, 0, 0)
               shiftEndAdj = new Date(shiftStart.getFullYear(), shiftStart.getMonth(), shiftStart.getDate(), eh||0, em||0, 0, 0)
               if (shiftEndAdj <= shiftStartAdj) shiftEndAdj = new Date(shiftEndAdj.getTime() + 24*60*60*1000)
-              scheduleLabel = `${range.start} → ${range.end}`
+              scheduleLabel = `${range.start} → ${range.end}${turnoLabel}`
             }
           }
 
@@ -466,8 +503,48 @@ export default function WorkeraTab() {
     }
   }
 
+  const syncToAnalisis = async () => {
+    setReportLoading(true)
+    try {
+      const startStr = dateFrom
+      const endStr = dateTo
+      let page = 1
+      let totalPages = 1
+      const all: WorkeraAttendanceRecord[] = []
+      while (page <= totalPages && page <= 80) {
+        const res = await workeraApi.getAttendance({ start: startStr, end: endStr, page })
+        const data = Array.isArray(res?.data) ? res.data : []
+        all.push(...data)
+        totalPages = Number(res?.totalPages || 1)
+        page++
+      }
+      if (all.length === 0) { toast.error('No hay marcaciones Workera en el rango seleccionado'); return }
+      const registros = all.map((r:any) => ({
+        attendanceDate: r.attendanceDate,
+        nombre: ((r.employee?.name||'') + ' ' + (r.employee?.lastName||'')).trim(),
+        rut: r.employee?.identification || null,
+        departamento: r.employee?.branchOffice?.name || null,
+        employee: r.employee,
+      }))
+      const resp = await fetch('/api/asistencia/sync-workera', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ registros, fechaDesde: startStr, fechaHasta: endStr }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) throw new Error(data?.error || 'Error al sincronizar')
+      toast.success(data.message || 'Sincronizado a Análisis/Aprobaciones')
+    } catch (err:any) {
+      console.error(err)
+      toast.error(err.message || 'Error al sincronizar Workera')
+    } finally {
+      setReportLoading(false)
+    }
+  }
+
   const exportMonthlyReport = async () => {
-    if (reportRows.length === 0) { toast.error('Primero genera el reporte'); return }
+    const rowsToExport = reportWorkerFilter === 'all' ? reportRows : reportRows.filter((r:any)=> (r.code||r.name) === reportWorkerFilter)
+    if (rowsToExport.length === 0) { toast.error('Primero genera el reporte'); return }
     const { default: jsPDF } = await import('jspdf')
     const { default: autoTable } = await import('jspdf-autotable')
     const doc = new jsPDF({ unit:'mm', format:'a4' })
@@ -477,12 +554,11 @@ export default function WorkeraTab() {
     doc.setFontSize(14)
     doc.text('REPORTE MENSUAL ASISTENCIA WORKERA', 14, 14)
     doc.setFontSize(9)
-    doc.text(`Periodo: ${reportMonth}/${reportYear} | Entrada: ${expectedEntryTime} | Turno: ${shiftHours}h | Tolerancia: ${toleranceMinutes} min | Ciclo: ${workDaysCycle}x${restDaysCycle}`, 14, 20)
+    doc.text(`Periodo: ${reportMonth}/${reportYear} | Entrada ref: ${expectedEntryTime} | Tolerancia: ${toleranceMinutes} min | Turno: ${selectedTurno}`, 14, 20)
     doc.text(`Generado: ${new Date().toLocaleString('es-CL')}`, 14, 26)
     doc.setTextColor(0,0,0)
 
     let y = 36
-
     for (const r of rowsToExport) {
       if (y > 250) { doc.addPage(); y = 20 }
       doc.setFontSize(10)
@@ -490,23 +566,33 @@ export default function WorkeraTab() {
       y += 2
       autoTable(doc, {
         startY: y,
-        head: [['Día','Primera marca','Min. atraso','Estado','Marcas']],
-        body: r.days.map((d:any)=>[d.day, d.firstMark, String(d.lateMinutes), d.label, String(d.marks)]),
-        styles:{fontSize:7, cellPadding:1.5},
+        head: [['Día (turno)','Horario','Marca 1','Marca 2','Marca 3','Marca 4','Min atraso','Estado']],
+        body: r.days.map((d:any)=>[d.shiftLabel || d.day, d.schedule || '-', d.m1||d.entry||'-', d.m2||'-', d.m3||'-', d.m4||d.exit||'-', String(d.lateMinutes||0), d.label]),
+        styles:{fontSize:6.5, cellPadding:1.2},
         headStyles:{fillColor:[51,65,85]},
         didParseCell: function(data:any){
-          if(data.section==='body' && data.column.index===3){
-            const v = data.cell.raw
-            if(v==='En horario'){ data.cell.styles.textColor=[22,101,52]; data.cell.styles.fontStyle='bold' }
-            if(v==='Atraso'){ data.cell.styles.textColor=[180,83,9]; data.cell.styles.fontStyle='bold' }
-            if(v==='Inasistencia'){ data.cell.styles.textColor=[185,28,28]; data.cell.styles.fontStyle='bold' }
+          if(data.section==='body' && data.column.index===7){
+            const v = String(data.cell.raw||'')
+            if(v.includes('horario')){ data.cell.styles.textColor=[22,101,52]; data.cell.styles.fontStyle='bold' }
+            if(v.includes('Atraso')){ data.cell.styles.textColor=[180,83,9]; data.cell.styles.fontStyle='bold' }
+            if(v.includes('Inasistencia')){ data.cell.styles.textColor=[185,28,28]; data.cell.styles.fontStyle='bold' }
           }
         }
       })
-      y = (doc as any).lastAutoTable.finalY + 6
+      y = (doc as any).lastAutoTable?.finalY + 6 || y + 10
     }
-    doc.save(`reporte-asistencia-workera-${reportYear}-${reportMonth}.pdf`)
+
+    const blob = doc.output('blob')
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `reporte-asistencia-workera-${reportYear}-${reportMonth}.pdf`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
   }
+
   return (
     <div className="space-y-4">
       {/* Connection Status */}
@@ -703,6 +789,9 @@ export default function WorkeraTab() {
                 </Button>
                 <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>
                   Exportar PDF
+                </Button>
+                <Button size="sm" variant="secondary" onClick={syncToAnalisis} disabled={reportLoading || connection.status !== 'connected'} title="Sincroniza marcaciones Workera (rango Desde/Hasta) al módulo Análisis/Aprobaciones">
+                  <RefreshCw className={`h-3 w-3 mr-1 ${reportLoading ? 'animate-spin' : ''}`} /> Sincronizar a Análisis
                 </Button>
               </div>
               <p className="text-[11px] text-muted-foreground">

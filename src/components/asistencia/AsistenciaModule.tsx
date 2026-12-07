@@ -111,7 +111,7 @@ export function AsistenciaModule() {
   const canJustificar = isSupervisor() || isAdmin()
   const canAprobar = isAdmin()
 
-  const [activeTab, setActiveTab] = useState('analisis')
+  const [activeTab, setActiveTab] = useState('workera')
   const [loading, setLoading] = useState(false)
   const [importing, setImporting] = useState(false)
 
