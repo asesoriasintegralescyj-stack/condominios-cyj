@@ -97,7 +97,7 @@ export default function WorkeraTab() {
   const [selectedAttendance, setSelectedAttendance] = useState<WorkeraAttendanceRecord | null>(null)
 
   // Config collapsible
-  const [configOpen, setConfigOpen] = useState(false)
+  const [configOpen, setConfigOpen] = useState(true)
 
   // Test connection
   const handleTestConnection = useCallback(async () => {
@@ -312,18 +312,18 @@ export default function WorkeraTab() {
           <Collapsible open={configOpen} onOpenChange={setConfigOpen}>
             <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
               {configOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              Configuración de credenciales Workera
+              Configuración de credenciales Workera (API_USER / API_KEY)
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-2 space-y-3">
               <div className="bg-muted/50 rounded-lg p-3 space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Ingresa tus credenciales de API desde tu perfil de Workera (workera.com/app → Perfil → API Key).
+                  Ingresa las credenciales API de Workera (no el correo/contraseña de login web). Se guardan solo en este navegador.
                 </p>
                 <div className="space-y-2">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-muted-foreground uppercase">API_USER</label>
                     <Input
-                      placeholder="Ej: ADMI0001"
+                      placeholder="Ej: administracion... o código API"
                       defaultValue={getCredentials()?.apiUser || ''}
                       onChange={(e) => setCredentials({ apiKey: getCredentials()?.apiKey || '', apiUser: e.target.value })}
                       className="h-8 text-xs font-mono"
@@ -333,7 +333,7 @@ export default function WorkeraTab() {
                     <label className="text-[10px] font-bold text-muted-foreground uppercase">API_KEY</label>
                     <Input
                       type="password"
-                      placeholder="Tu API Key de Workera"
+                      placeholder="Pega aquí la API Key de Workera"
                       defaultValue={getCredentials()?.apiKey || ''}
                       onChange={(e) => setCredentials({ apiUser: getCredentials()?.apiUser || '', apiKey: e.target.value })}
                       className="h-8 text-xs font-mono"
@@ -342,14 +342,11 @@ export default function WorkeraTab() {
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   {checkHasCredentials() ? (
-                    <span className="flex items-center gap-1 text-emerald-600"><CheckCircle className="h-3 w-3" /> Credenciales configuradas</span>
+                    <span className="flex items-center gap-1 text-emerald-600"><CheckCircle className="h-3 w-3" /> Credenciales configuradas en este navegador</span>
                   ) : (
-                    <span className="flex items-center gap-1 text-orange-500"><AlertTriangle className="h-3 w-3" /> Sin credenciales</span>
+                    <span className="flex items-center gap-1 text-orange-500"><AlertTriangle className="h-3 w-3" /> Faltan credenciales</span>
                   )}
                 </div>
-                <p className="text-[10px] text-muted-foreground">
-                  Las credenciales se guardan localmente en tu navegador. No se envían a terceros.
-                </p>
               </div>
             </CollapsibleContent>
           </Collapsible>
