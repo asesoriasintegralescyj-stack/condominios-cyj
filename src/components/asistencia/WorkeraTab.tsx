@@ -59,6 +59,16 @@ interface ConnectionState {
 }
 
 // ============================================
+// Horarios (desde Excel adjunto)
+// ============================================
+const DEFAULT_SCHEDULES: Record<string, Record<string, Record<string,string>>> = {"Cesar Adasme":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 16:10","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"08:00 a 11:40"}},"Erik Arteaga":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Marie Dornei":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Jeantelus Fleurissaint":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Francisco Fuentes":{"Normal":{"Lunes":"09:00 a 18:30","Martes":"09:00 a 18:30","Miércoles":"09:00 a 18:30","Jueves":"09:00 a 18:30","Viernes":"08:00 a 16:30","Sábado":"Libre"},"Escolar":{"Lunes":"08:00 a 17:30","Martes":"08:00 a 17:30","Miércoles":"08:00 a 17:30","Jueves":"08:00 a 17:30","Viernes":"08:00 a 15:30","Sábado":"Libre"}},"Chris Godoy":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Pablo Toro":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Alfredo Muñoz":{"Turno 1":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"13:00 a 21:00"}},"Luis Garcia":{"Turno 1":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"13:00 a 21:00"}},"Luis Torres":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"}},"Jose Venegas":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Carlos Zamorano":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Macario Manriquez":{"Turno 1":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}}};
+
+const DAY_NAME_ES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+function normalizeName(v:string){ return v.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/s+/g,' ').trim(); }
+function findScheduleForWorker(name:string){ const n=normalizeName(name); let bestKey=''; let bestScore=0; for(const k of Object.keys(DEFAULT_SCHEDULES)){ const nk=normalizeName(k); const kt=nk.split(' ').filter(Boolean); const nt=n.split(' ').filter(Boolean); const score=kt.filter((t:string)=>nt.includes(t)).length; if(score>bestScore){ bestScore=score; bestKey=k; } } return bestScore>=2 ? { key: bestKey, sched: (DEFAULT_SCHEDULES as any)[bestKey] } : null; }
+function parseScheduleRange(v:string){ if(!v) return null; const m=v.match(/(d{1,2}:d{2})s*as*(d{1,2}:d{2})/i); if(!m) return null; return {start:m[1], end:m[2]}; }
+
+// ============================================
 // WorkeraTab Component
 // ============================================
 export default function WorkeraTab() {
@@ -106,6 +116,11 @@ export default function WorkeraTab() {
   const [reportYear, setReportYear] = useState(() => String(new Date().getFullYear()))
   const [toleranceMinutes, setToleranceMinutes] = useState(10)
   const [expectedEntryTime, setExpectedEntryTime] = useState('08:00')
+  const [shiftHours, setShiftHours] = useState(12)
+  const [workDaysCycle, setWorkDaysCycle] = useState(4)
+  const [restDaysCycle, setRestDaysCycle] = useState(4)
+  const [cycleStartDate, setCycleStartDate] = useState('')
+  const [selectedTurno, setSelectedTurno] = useState('Turno 1')
   const [reportLoading, setReportLoading] = useState(false)
   const [reportRows, setReportRows] = useState<any[]>([])
 
@@ -253,16 +268,17 @@ export default function WorkeraTab() {
     try {
       const year = Number(reportYear)
       const month = Number(reportMonth)
-      const start = new Date(year, month - 1, 1)
-      const end = new Date(year, month, 0)
-      const startStr = start.toISOString().slice(0,10)
-      const endStr = end.toISOString().slice(0,10)
+      const monthStart = new Date(year, month - 1, 1)
+      const monthEnd = new Date(year, month, 0)
+      const fetchStart = new Date(year, month - 1, 0)
+      const fetchEnd = new Date(year, month, 1)
+      const startStr = fetchStart.toISOString().slice(0,10)
+      const endStr = fetchEnd.toISOString().slice(0,10)
 
-      // traer todas las páginas
       let page = 1
       let totalPages = 1
       const all: WorkeraAttendanceRecord[] = []
-      while (page <= totalPages && page <= 50) {
+      while (page <= totalPages && page <= 80) {
         const res = await workeraApi.getAttendance({ start: startStr, end: endStr, page })
         const data = Array.isArray(res?.data) ? res.data : []
         all.push(...data)
@@ -270,64 +286,152 @@ export default function WorkeraTab() {
         page++
       }
 
-      // agrupar por trabajador y día
+      const [expH, expM] = expectedEntryTime.split(':').map(Number)
+      const expectedMinutes = (expH||0)*60 + (expM||0)
+      const shiftMs = Math.max(1, Number(shiftHours||12)) * 60 * 60 * 1000
+      const tol = Math.max(0, Number(toleranceMinutes||0))
+
       const byWorker = new Map<string, any>()
       for (const rec of all) {
         const code = String(rec.employee?.code || 'SIN-CODIGO')
         const name = `${rec.employee?.name || ''} ${rec.employee?.lastName || ''}`.trim() || code
-        if (!byWorker.has(code)) byWorker.set(code, { code, name, days: new Map(), total: 0, onTime: 0, late: 0, absent: 0, lateMinutesTotal: 0 })
-        const w = byWorker.get(code)
-        const d = new Date(rec.attendanceDate)
-        if (isNaN(d.getTime())) continue
-        const dayKey = d.toISOString().slice(0,10)
-        if (!w.days.has(dayKey)) w.days.set(dayKey, [])
-        w.days.get(dayKey).push(rec)
+        if (!byWorker.has(code)) byWorker.set(code, { code, name, marks: [] })
+        const dt = new Date(rec.attendanceDate)
+        if (!isNaN(dt.getTime())) byWorker.get(code).marks.push({ ...rec, _dt: dt })
       }
 
-      const [expH, expM] = expectedEntryTime.split(':').map(Number)
+      const inMonth = (d: Date) => d.getFullYear()===year && (d.getMonth()+1)===month
+      const isWorkDay = (shiftStart: Date) => {
+        if (!cycleStartDate) return true
+        const base = new Date(cycleStartDate + 'T00:00:00')
+        if (isNaN(base.getTime())) return true
+        const dayMs = 24*60*60*1000
+        const diffDays = Math.floor((new Date(shiftStart.getFullYear(),shiftStart.getMonth(),shiftStart.getDate()).getTime() - new Date(base.getFullYear(),base.getMonth(),base.getDate()).getTime())/dayMs)
+        const cycle = Math.max(1, Number(workDaysCycle||0) + Number(restDaysCycle||0))
+        const pos = ((diffDays % cycle) + cycle) % cycle
+        return pos < Number(workDaysCycle||0)
+      }
+
+      // turnos esperados por ciclo 4x4 (solo cuando se define ciclo)
+      const cycleWindows: Date[] = []
+      for (let day = 1; day <= monthEnd.getDate(); day++) {
+        const sdt = new Date(year, month-1, day, Math.floor(expectedMinutes/60), expectedMinutes%60, 0, 0)
+        if (isWorkDay(sdt)) cycleWindows.push(sdt)
+      }
+
       const rows: any[] = []
       for (const w of byWorker.values()) {
+        const marks = w.marks.slice().sort((a:any,b:any)=>a._dt.getTime()-b._dt.getTime())
+        const used = new Set<number>()
         const dayRows: any[] = []
-        for (const [dayKey, recs] of w.days.entries()) {
-          // primera marca del día
-          const sorted = recs.slice().sort((a:any,b:any)=> new Date(a.attendanceDate).getTime() - new Date(b.attendanceDate).getTime())
-          const first = sorted[0]
-          const dt = new Date(first.attendanceDate)
-          const minutes = dt.getHours()*60 + dt.getMinutes()
-          const expected = (expH||0)*60 + (expM||0)
-          const diff = minutes - expected // positivo = atraso
-          const isLateType = Number(first.attendanceType) === 1
-          const lateMinutes = Math.max(0, diff)
+        const schedMatch = findScheduleForWorker(w.name)
+
+        let effectiveWindows: Date[] = []
+        if (schedMatch && !cycleStartDate) {
+          // usar horario Excel: todos los días del mes
+          for (let day = 1; day <= monthEnd.getDate(); day++) {
+            effectiveWindows.push(new Date(year, month-1, day, 0, 0, 0, 0))
+          }
+        } else if (!cycleStartDate) {
+          const map = new Map<string, Date>()
+          for (const m of marks) {
+            const dt = m._dt as Date
+            let shiftDay = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), Math.floor(expectedMinutes/60), expectedMinutes%60, 0, 0)
+            if (expectedMinutes > 12*60) {
+              const mins = dt.getHours()*60 + dt.getMinutes()
+              if (mins < 12*60) {
+                shiftDay = new Date(shiftDay.getTime() - 24*60*60*1000)
+              }
+            }
+            const key = shiftDay.toISOString().slice(0,10)
+            if (!map.has(key)) map.set(key, shiftDay)
+          }
+          effectiveWindows = Array.from(map.values()).sort((a,b)=>a.getTime()-b.getTime())
+        } else {
+          effectiveWindows = cycleWindows
+        }
+
+        for (const shiftStart of effectiveWindows) {
+          let shiftStartAdj = shiftStart
+          let shiftEndAdj = new Date(shiftStart.getTime() + shiftMs)
+          let scheduleLabel = `${expectedEntryTime} → ${String(shiftEndAdj.getHours()).padStart(2,'0')}:${String(shiftEndAdj.getMinutes()).padStart(2,'0')}`
+          let isFreeDay = false
+
+          if (schedMatch && !cycleStartDate) {
+            const dayName = DAY_NAME_ES[shiftStart.getDay()]
+            const turnoMap = (schedMatch as any).sched[selectedTurno] || Object.values((schedMatch as any).sched)[0] || {}
+            const rangeRaw = (turnoMap as any)[dayName] || ''
+            const range = parseScheduleRange(rangeRaw)
+            if (!range || /libre/i.test(rangeRaw)) {
+              isFreeDay = true
+              scheduleLabel = rangeRaw || 'Libre'
+            } else {
+              const [sh,sm]=range.start.split(':').map(Number); const [eh,em]=range.end.split(':').map(Number)
+              shiftStartAdj = new Date(shiftStart.getFullYear(), shiftStart.getMonth(), shiftStart.getDate(), sh||0, sm||0, 0, 0)
+              shiftEndAdj = new Date(shiftStart.getFullYear(), shiftStart.getMonth(), shiftStart.getDate(), eh||0, em||0, 0, 0)
+              if (shiftEndAdj <= shiftStartAdj) shiftEndAdj = new Date(shiftEndAdj.getTime() + 24*60*60*1000)
+              scheduleLabel = `${range.start} → ${range.end}`
+            }
+          }
+
+          if (isFreeDay) {
+            // mostrar libre solo si hubo marca o para resumen no molestar; lo omitimos para no llenar tabla
+            continue
+          }
+
+          const windowStart = new Date(shiftStartAdj.getTime() - 2*60*60*1000)
+          const windowEnd = new Date(shiftEndAdj.getTime() + 4*60*60*1000)
+          const inWindow = marks.filter((m:any, idx:number) => !used.has(idx) && m._dt >= windowStart && m._dt <= windowEnd)
+          inWindow.forEach((m:any)=>{ const idx = marks.indexOf(m); if(idx>=0) used.add(idx) })
+
+          const shiftLabelDay = shiftStartAdj.toLocaleDateString('es-CL')
+          if (inWindow.length === 0) {
+            // si no hay ciclo y no hay horario excel, no inventar inasistencia
+            if (!cycleStartDate && !schedMatch) continue
+            dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: shiftLabelDay, entry: '-', exit: '-', lateMinutes: 0, status: 'red', label: 'Inasistencia', marks: 0, schedule: scheduleLabel })
+            continue
+          }
+
+          const first = inWindow[0]._dt as Date
+          const last = inWindow[inWindow.length-1]._dt as Date
+          const diffMin = Math.round((first.getTime() - shiftStartAdj.getTime())/60000)
+          const lateMinutes = Math.max(0, diffMin)
           let status: 'green'|'yellow'|'red' = 'green'
           let label = 'En horario'
-          if (Number(first.attendanceType) === 3 || String(first.attendanceStatus).toLowerCase().includes('ausen')) {
-            status = 'red'; label = 'Inasistencia'
-          } else if (isLateType || diff > toleranceMinutes) {
-            status = 'yellow'; label = 'Atraso'
-          } else {
-            status = 'green'; label = 'En horario'
-          }
-          // si llegó antes o dentro de tolerancia, verde
-          if (status !== 'red' && diff <= toleranceMinutes) { status = 'green'; label = 'En horario' }
-          // si llegó tarde más allá tolerancia, amarillo
-          if (status !== 'red' && diff > toleranceMinutes) { status = 'yellow'; label = 'Atraso' }
+          const hasAbsenceType = inWindow.some((m:any)=> Number(m.attendanceType)===3)
+          if (hasAbsenceType) { status='red'; label='Inasistencia' }
+          else if (diffMin > tol) { status='yellow'; label='Atraso' }
+          else { status='green'; label='En horario' }
 
           dayRows.push({
-            day: dayKey,
-            firstMark: dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
-            lateMinutes: lateMinutes > 0 ? lateMinutes : 0,
+            day: shiftStartAdj.toISOString().slice(0,10),
+            shiftLabel: shiftLabelDay,
+            entry: first.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
+            exit: last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
+            lateMinutes,
             status,
             label,
-            marks: sorted.length,
+            marks: inWindow.length,
+            schedule: scheduleLabel,
           })
         }
-        dayRows.sort((a,b)=>a.day.localeCompare(b.day))
-        const onTime = dayRows.filter(d=>d.status==='green').length
-        const late = dayRows.filter(d=>d.status==='yellow').length
-        const absent = dayRows.filter(d=>d.status==='red').length
-        const lateMinutesTotal = dayRows.filter(d=>d.status==='yellow').reduce((acc,d)=>acc+(d.lateMinutes||0),0)
-        rows.push({ code: w.code, name: w.name, onTime, late, absent, lateMinutesTotal, totalDays: dayRows.length, days: dayRows })
+
+        const leftovers = marks.filter((_:any,idx:number)=>!used.has(idx)).filter((m:any)=> inMonth(m._dt))
+        for (const m of leftovers) {
+          const dt = m._dt as Date
+          dayRows.push({ day: dt.toISOString().slice(0,10), shiftLabel: dt.toLocaleDateString('es-CL'), entry: dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}), exit: '-', lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: 1, schedule: '-' })
+        }
+
+        const filtered = dayRows.filter(r => { const d = new Date(r.day + 'T00:00:00'); return inMonth(d) || r.label === 'Marca (fuera de turno configurado)' })
+        filtered.sort((a,b)=>a.day.localeCompare(b.day))
+
+        const onTime = filtered.filter(d=>d.status==='green' && d.label==='En horario').length
+        const late = filtered.filter(d=>d.status==='yellow').length
+        const absent = filtered.filter(d=>d.status==='red').length
+        const lateMinutesTotal = filtered.filter(d=>d.status==='yellow').reduce((acc:number,d:any)=>acc+(d.lateMinutes||0),0)
+        rows.push({ code: w.code, name: w.name, onTime, late, absent, lateMinutesTotal, totalDays: filtered.filter(d=>d.label!=='Marca (fuera de turno configurado)').length, days: filtered })
       }
+
       rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
       setReportRows(rows)
       toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones`)
@@ -549,6 +653,34 @@ export default function WorkeraTab() {
                   <label className="text-xs text-muted-foreground mb-1 block">Tolerancia atraso (min)</label>
                   <Input type="number" min={0} max={120} value={toleranceMinutes} onChange={e=>setToleranceMinutes(Number(e.target.value||0))} className="h-8 w-28" />
                 </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Horas turno</label>
+                  <Input type="number" min={1} max={24} value={shiftHours} onChange={e=>setShiftHours(Number(e.target.value||12))} className="h-8 w-20" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Ciclo trabajo (días)</label>
+                  <Input type="number" min={1} max={31} value={workDaysCycle} onChange={e=>setWorkDaysCycle(Number(e.target.value||4))} className="h-8 w-20" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Ciclo descanso (días)</label>
+                  <Input type="number" min={0} max={31} value={restDaysCycle} onChange={e=>setRestDaysCycle(Number(e.target.value||4))} className="h-8 w-20" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Inicio ciclo 4x4</label>
+                  <Input type="date" value={cycleStartDate} onChange={e=>setCycleStartDate(e.target.value)} className="h-8 w-36" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Turno (Excel)</label>
+                  <Select value={selectedTurno} onValueChange={setSelectedTurno}>
+                    <SelectTrigger className="h-8 w-32"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Turno 1">Turno 1</SelectItem>
+                      <SelectItem value="Turno 2">Turno 2</SelectItem>
+                      <SelectItem value="Normal">Normal</SelectItem>
+                      <SelectItem value="Escolar">Escolar</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button size="sm" onClick={generateMonthlyReport} disabled={reportLoading}>
                   {reportLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <CalendarDays className="h-3 w-3" />} Generar reporte
                 </Button>
@@ -557,7 +689,8 @@ export default function WorkeraTab() {
                 </Button>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Semáforo: <span className="text-green-700 font-medium">Verde</span> = en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> = atraso (supera tolerancia). <span className="text-red-700 font-medium">Rojo</span> = inasistencia (tipo ausencia). La tardanza se calcula contra la primera marca del día.
+                Semáforo: <span className="text-green-700 font-medium">Verde</span> = en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> = atraso (supera tolerancia). <span className="text-red-700 font-medium">Rojo</span> = inasistencia. 
+                Horarios de Servicios Generales cargados automáticamente (Excel). Para guardias 4x4 no incluidos en el Excel, usa Hora entrada/Horas turno/Ciclo + Inicio ciclo.
               </p>
               {reportRows.length > 0 && (
                 <div className="rounded-md border overflow-auto max-h-[420px]">
