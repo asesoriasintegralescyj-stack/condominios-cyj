@@ -123,6 +123,7 @@ export default function WorkeraTab() {
   const [selectedTurno, setSelectedTurno] = useState('Turno 1')
   const [reportLoading, setReportLoading] = useState(false)
   const [reportRows, setReportRows] = useState<any[]>([])
+  const [reportWorkerFilter, setReportWorkerFilter] = useState('all')
 
   // Test connection
   const handleTestConnection = useCallback(async () => {
@@ -402,17 +403,23 @@ export default function WorkeraTab() {
           if (inWindow.length === 0) {
             // si no hay ciclo y no hay horario excel, no inventar inasistencia
             if (!cycleStartDate && !schedMatch) continue
-            dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: shiftLabelDay, entry: '-', exit: '-', lateMinutes: 0, status: 'red', label: 'Inasistencia', marks: 0, schedule: scheduleLabel })
+            dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: shiftLabelDay, entry: '-', exit: '-', m1:'-',m2:'-',m3:'-',m4:'-', allMarks:'-', lateMinutes: 0, status: 'red', label: 'Inasistencia', marks: 0, schedule: scheduleLabel })
             continue
           }
 
-          const first = inWindow[0]._dt as Date
-          const last = inWindow[inWindow.length-1]._dt as Date
+          const sortedMarks = inWindow.slice().sort((a:any,b:any)=>a._dt.getTime()-b._dt.getTime())
+          const first = sortedMarks[0]._dt as Date
+          const last = sortedMarks[sortedMarks.length-1]._dt as Date
+          const markTimes = sortedMarks.map((m:any)=> (m._dt as Date).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}))
+          const m1 = markTimes[0] || '-'
+          const m2 = markTimes[1] || '-'
+          const m3 = markTimes[2] || '-'
+          const m4 = markTimes[3] || '-'
           const diffMin = Math.round((first.getTime() - shiftStartAdj.getTime())/60000)
           const lateMinutes = Math.max(0, diffMin)
           let status: 'green'|'yellow'|'red' = 'green'
           let label = 'En horario'
-          const hasAbsenceType = inWindow.some((m:any)=> Number(m.attendanceType)===3)
+          const hasAbsenceType = sortedMarks.some((m:any)=> Number(m.attendanceType)===3)
           if (hasAbsenceType) { status='red'; label='Inasistencia' }
           else if (diffMin > tol) { status='yellow'; label='Atraso' }
           else { status='green'; label='En horario' }
@@ -420,12 +427,14 @@ export default function WorkeraTab() {
           dayRows.push({
             day: shiftStartAdj.toISOString().slice(0,10),
             shiftLabel: shiftLabelDay,
-            entry: first.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
-            exit: last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
+            entry: m1,
+            exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'),
+            m1, m2, m3, m4,
+            allMarks: markTimes.join(' | '),
             lateMinutes,
             status,
             label,
-            marks: inWindow.length,
+            marks: sortedMarks.length,
             schedule: scheduleLabel,
           })
         }
@@ -433,7 +442,7 @@ export default function WorkeraTab() {
         const leftovers = marks.filter((_:any,idx:number)=>!used.has(idx)).filter((m:any)=> inMonth(m._dt))
         for (const m of leftovers) {
           const dt = m._dt as Date
-          dayRows.push({ day: dt.toISOString().slice(0,10), shiftLabel: dt.toLocaleDateString('es-CL'), entry: dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}), exit: '-', lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: 1, schedule: '-' })
+          const t = dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}); dayRows.push({ day: dt.toISOString().slice(0,10), shiftLabel: dt.toLocaleDateString('es-CL'), entry: t, exit: '-', m1:t,m2:'-',m3:'-',m4:'-', allMarks:t, lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: 1, schedule: '-' })
         }
 
         const filtered = dayRows.filter(r => { const d = new Date(r.day + 'T00:00:00'); return inMonth(d) || r.label === 'Marca (fuera de turno configurado)' })
@@ -468,19 +477,13 @@ export default function WorkeraTab() {
     doc.setFontSize(14)
     doc.text('REPORTE MENSUAL ASISTENCIA WORKERA', 14, 14)
     doc.setFontSize(9)
-    doc.text(`Periodo: ${reportMonth}/${reportYear} | Entrada esperada: ${expectedEntryTime} | Tolerancia: ${toleranceMinutes} min | Generado: ${new Date().toLocaleString('es-CL')}`, 14, 22)
+    doc.text(`Periodo: ${reportMonth}/${reportYear} | Entrada: ${expectedEntryTime} | Turno: ${shiftHours}h | Tolerancia: ${toleranceMinutes} min | Ciclo: ${workDaysCycle}x${restDaysCycle}`, 14, 20)
+    doc.text(`Generado: ${new Date().toLocaleString('es-CL')}`, 14, 26)
     doc.setTextColor(0,0,0)
 
-    autoTable(doc, {
-      startY: 34,
-      head: [['Trabajador','Código','Días marcados','En horario (verde)','Atrasos (amarillo)','Min. atraso total','Inasistencias (rojo)']],
-      body: reportRows.map(r=>[r.name, r.code, String(r.totalDays), String(r.onTime), String(r.late), String(r.lateMinutesTotal), String(r.absent)]),
-      styles:{fontSize:8, cellPadding:2},
-      headStyles:{fillColor:[15,32,68]},
-    })
+    let y = 36
 
-    let y = (doc as any).lastAutoTable?.finalY + 8 || 60
-    for (const r of reportRows) {
+    for (const r of rowsToExport) {
       if (y > 250) { doc.addPage(); y = 20 }
       doc.setFontSize(10)
       doc.text(`${r.name} (${r.code})`, 14, y)
