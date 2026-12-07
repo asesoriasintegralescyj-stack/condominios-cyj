@@ -154,6 +154,7 @@ export async function GET(request: NextRequest) {
     const filterProyectoId = searchParams.get('proyectoId') || ''
     const filterOrigenTipo = searchParams.get('origenTipo') || ''
     const filterOrigenId = searchParams.get('origenId') || ''
+    const filterOtNum = searchParams.get('otNum') || ''
 
     // Paginación opcional (?limit=&offset=). Sin parámetros se mantiene el
     // comportamiento histórico (lista completa) para no romper clientes.
@@ -204,6 +205,11 @@ export async function GET(request: NextRequest) {
     if (filterOrigenId && existingCols.has('origenId')) {
       conditions.push(`"ot"."origenId" = $${paramIdx}`)
       params.push(filterOrigenId)
+      paramIdx++
+    }
+    if (filterOtNum && existingCols.has('otNum')) {
+      conditions.push(`"ot"."otNum" ILIKE $${paramIdx}`)
+      params.push(`%${filterOtNum}%`)
       paramIdx++
     }
     if (personalId) {

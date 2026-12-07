@@ -118,6 +118,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams
     const search = searchParams.get('search') || ''
     const detail = searchParams.get('detail') === 'true'
+    const filterCodigo = searchParams.get('codigo') || ''
 
     // Ensure otsVinculadas/scsVinculadas columns exist BEFORE any query (cacheado por proceso)
     try {
@@ -163,6 +164,14 @@ export async function GET(request: NextRequest) {
             { responsable: { contains: search } },
           ],
         },
+      ]
+    }
+    if (filterCodigo) {
+      where.AND = [
+        ...(where.AND || []),
+        OR: [
+          { codigo: { contains: filterCodigo } },
+        ],
       ]
     }
 

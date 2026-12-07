@@ -96,6 +96,7 @@ export async function GET(request: NextRequest) {
     const centroCostoId = searchParams.get('centroCostoId') || ''
     const fechaDesde = searchParams.get('fechaDesde') || ''
     const fechaHasta = searchParams.get('fechaHasta') || ''
+    const filterCodigo = searchParams.get('codigo') || ''
 
     // Paginación opcional (?limit=&offset=). Sin parámetros: lista completa (compatibilidad).
     const limitRaw = Number(searchParams.get('limit'))
@@ -120,6 +121,7 @@ export async function GET(request: NextRequest) {
     if (proyectoId) where.proyectoId = proyectoId
     if (otId) where.otId = otId
     if (centroCostoId) where.centroCostoId = centroCostoId
+    if (filterCodigo) where.codigo = filterCodigo
 
     // Filtro por rango de fechas
     if (fechaDesde || fechaHasta) {
@@ -140,7 +142,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Caché corta del listado (10 s). Las escrituras la invalidan.
-    const cacheKey = `sc|${search}|${estado}|${prioridad}|${origenTipo}|${proyectoId}|${otId}|${centroCostoId}|${fechaDesde}|${fechaHasta}|${limit ?? ''}|${offset ?? ''}|${soloPropias ? session.userId : 'all'}`
+    const cacheKey = `sc|${search}|${estado}|${prioridad}|${origenTipo}|${proyectoId}|${otId}|${centroCostoId}|${fechaDesde}|${fechaHasta}|${filterCodigo}|${limit ?? ''}|${offset ?? ''}|${soloPropias ? session.userId : 'all'}`
     const cached = getListCache<any[]>(cacheKey)
     if (cached) {
       return NextResponse.json(cached, { headers: { 'X-Cache': 'HIT' } })
@@ -160,6 +162,7 @@ export async function GET(request: NextRequest) {
       if (centroCostoId) { params.push(centroCostoId); parts.push(`"centroCostoId" = $${params.length}`) }
       if (fechaDesde) { params.push(new Date(fechaDesde)); parts.push(`"fechaSolicitud" >= $${params.length}`) }
       if (fechaHasta) { params.push(new Date(fechaHasta + 'T23:59:59.999Z')); parts.push(`"fechaSolicitud" <= $${params.length}`) }
+      if (filterCodigo) { params.push(filterCodigo); parts.push(`"codigo" = $${params.length}`) }
       if (search) {
         params.push(`%${search}%`)
         const p = params.length

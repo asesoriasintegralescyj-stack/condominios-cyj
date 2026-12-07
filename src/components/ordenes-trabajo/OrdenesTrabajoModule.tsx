@@ -229,6 +229,8 @@ export function OrdenesTrabajoModule() {
   const [loading, setLoading] = useState(true)
   const [savingOT, setSavingOT] = useState(false) // Previene doble click al guardar OT
   const [search, setSearch] = useState('')
+  const [otNumFilter, setOtonNumFilter] = useState('')
+  const [filterField, setFilterField] = useState<'general' | 'otNum' | 'titulo' | 'estado' | 'tipo' | 'prioridad'>('general')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
   const [selectedOT, setSelectedOT] = useState<OrdenTrabajo | null>(null)
@@ -278,10 +280,17 @@ export function OrdenesTrabajoModule() {
   const [fotosAntes, setFotosAntes] = useState<string[]>([])
   const [fotosDespues, setFotosDespues] = useState<string[]>([])
 
-  const fetchOrdenes = async (searchTerm = '') => {
+  const fetchOrdenes = async (searchTerm = '', otNum = '', field: string = 'general') => {
     setLoading(true)
     try {
-      const url = searchTerm ? `/api/ordenes-trabajo?search=${encodeURIComponent(searchTerm)}` : '/api/ordenes-trabajo'
+      const params = new URLSearchParams()
+      if (field === 'otNum') {
+        if (otNum) params.set('otNum', otNum)
+      } else {
+        if (searchTerm) params.set('search', searchTerm)
+      }
+      const qs = params.toString()
+      const url = qs ? `/api/ordenes-trabajo?${qs}` : '/api/ordenes-trabajo'
       const res = await fetch(url)
       if (res.status === 401) { window.location.href = '/login?expired=true'; return }
       if (res.status === 403) { setOrdenes([]); toast.error('Sin permisos para ver OTs'); setLoading(false); return }
@@ -309,7 +318,7 @@ export function OrdenesTrabajoModule() {
   }
 
   const handleRefresh = async () => {
-    await fetchOrdenes(search)
+    await fetchOrdenes(search, otNumFilter, filterField)
     toast.success('OTs actualizadas correctamente')
   }
 
@@ -355,17 +364,17 @@ export function OrdenesTrabajoModule() {
     void (async () => {
       await fetchCatalogs()
     })()
-    // Auto-refresh cada 60 segundos
+    // Auto-refresh cada 5 minutos
     const interval = setInterval(() => {
-      fetchOrdenes(search)
+      fetchOrdenes(search, otNumFilter, filterField)
     }, 300000) // 5 min (optimizado BD)
     return () => clearInterval(interval)
   }, [])
 
   useEffect(() => {
-    const timeout = setTimeout(() => fetchOrdenes(search), 300)
+    const timeout = setTimeout(() => fetchOrdenes(search, otNumFilter, filterField), 300)
     return () => clearTimeout(timeout)
-  }, [search])
+  }, [search, otNumFilter, filterField])
 
   const openDialog = async (otParam?: OrdenTrabajo) => {
     if (otParam) {
@@ -557,7 +566,7 @@ export function OrdenesTrabajoModule() {
         }),
       })
       setProgressDialogOpen(false)
-      fetchOrdenes(search)
+      fetchOrdenes(search, otNumFilter, filterField)
     } catch (error) {
       console.error('Error updating progress:', error)
     }
@@ -630,7 +639,7 @@ export function OrdenesTrabajoModule() {
         }
       }
       setDialogOpen(false)
-      fetchOrdenes(search)
+      fetchOrdenes(search, otNumFilter, filterField)
     } catch (error) {
       console.error('Error saving OT:', error)
       toast.error(error instanceof Error ? error.message : 'Error al guardar OT')
@@ -644,7 +653,7 @@ export function OrdenesTrabajoModule() {
     try {
       const result = await apiPost(`/api/ordenes-trabajo/${id}`, null, { method: 'DELETE' })
       if (!result.ok) { toast.error(result.error || 'Error al eliminar OT'); return }
-      fetchOrdenes(search)
+      fetchOrdenes(search, otNumFilter, filterField)
     } catch (error) {
       console.error('Error deleting OT:', error)
     }
@@ -1067,12 +1076,31 @@ export function OrdenesTrabajoModule() {
 
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
+        <div className="w-48">
+          <Select value={filterField} onValueChange={(v) => setFilterField(v as any)}>
+            <SelectTrigger className="h-9">
+              <SelectValue placeholder="Filtrar por..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="general">Búsqueda general</SelectItem>
+              <SelectItem value="otNum">Número OT</SelectItem>
+              <SelectItem value="titulo">Título</SelectItem>
+              <SelectItem value="estado">Estado</SelectItem>
+              <SelectItem value="tipo">Tipo</SelectItem>
+              <SelectItem value="prioridad">Prioridad</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <Input
-            placeholder="Buscar OT..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            placeholder={filterField === 'otNum' ? 'Ej: 001' : filterField === 'estado' ? 'Ej: Pendiente' : filterField === 'tipo' ? 'Ej: Correctivo' : filterField === 'prioridad' ? 'Ej: Alta' : 'Buscar...'}
+            value={filterField === 'otNum' ? otNumFilter : search}
+            onChange={(e) => {
+              const v = e.target.value
+              if (filterField === 'otNum') { setOtonNumFilter(v); setSearch('') }
+              else { setSearch(v); setOtonNumFilter('') }
+            }}
             className="pl-9"
           />
         </div>
