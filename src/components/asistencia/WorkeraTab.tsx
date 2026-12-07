@@ -300,6 +300,20 @@ export default function WorkeraTab() {
         if (!isNaN(dt.getTime())) byWorker.get(code).marks.push({ ...rec, _dt: dt })
       }
 
+      // incluir trabajadores del horario Excel aunque no tengan marcaciones en el mes
+      for (const schedName of Object.keys(DEFAULT_SCHEDULES)) {
+        const n = normalizeName(schedName)
+        const exists = Array.from(byWorker.values()).some((w:any) => {
+          const wn = normalizeName(w.name || '')
+          const kt = n.split(' ').filter(Boolean)
+          const wt = wn.split(' ').filter(Boolean)
+          return kt.filter((t:string)=>wt.includes(t)).length >= 2
+        })
+        if (!exists) {
+          byWorker.set('SCHED_' + n.replace(/s+/g,'_'), { code: '-', name: schedName, marks: [] })
+        }
+      }
+
       const inMonth = (d: Date) => d.getFullYear()===year && (d.getMonth()+1)===month
       const isWorkDay = (shiftStart: Date) => {
         if (!cycleStartDate) return true
