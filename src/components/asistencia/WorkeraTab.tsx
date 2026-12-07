@@ -754,10 +754,10 @@ export default function WorkeraTab() {
                 {/* Filters */}
                 <div className="flex flex-wrap gap-2 items-end">
                   <div className="flex-1 min-w-[200px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Código ficha</label>
+                    <label className="text-xs text-muted-foreground mb-1 block">Nombre / código ficha</label>
                     <div className="flex gap-1">
                       <Input
-                        placeholder="Ej: 12345678"
+                        placeholder="Ej: Chris Godoy"
                         value={employeesSearch}
                         onChange={e => setEmployeesSearch(e.target.value)}
                         onKeyDown={e => e.key === 'Enter' && loadEmployees(1)}
@@ -870,8 +870,8 @@ export default function WorkeraTab() {
                     <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-8 text-sm" />
                   </div>
                   <div className="flex-1 min-w-[180px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Código ficha</label>
-                    <Input placeholder="Todos" value={selectedEmployeeCode} onChange={e => setSelectedEmployeeCode(e.target.value)} className="h-8 text-sm" />
+                    <label className="text-xs text-muted-foreground mb-1 block">Nombre / código ficha</label>
+                    <Input placeholder="Nombre o código (vacío = todos)" value={selectedEmployeeCode} onChange={e => setSelectedEmployeeCode(e.target.value)} className="h-8 text-sm" />
                   </div>
                   <div className="min-w-[160px]">
                     <label className="text-xs text-muted-foreground mb-1 block">Sucursal</label>
