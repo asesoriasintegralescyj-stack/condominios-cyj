@@ -58,6 +58,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { toast } from 'sonner'
+import { exportRondasMarcacionesPDF } from '@/lib/export-pdf'
 import { useSession } from '@/hooks/use-session'
 import {
   Search,
@@ -296,6 +297,25 @@ export function QrRondasModule() {
   const [refreshingPatentes, setRefreshingPatentes] = useState(false)
   const [patentesSoloAbiertas, setPatentesSoloAbiertas] = useState(true)
   const [filterPatenteUbicacion, setFilterPatenteUbicacion] = useState<string>('all')
+
+  const exportMarcacionesMasivas = async () => {
+    try {
+      if (scans.length === 0) {
+        toast.error('No hay marcaciones para exportar')
+        return
+      }
+      toast.info('Generando PDF masivo de marcaciones...')
+      await exportRondasMarcacionesPDF(scans, {
+        title: 'MARCACIONES DE RONDAS - EXPORTACIÓN MASIVA',
+        from: filterFromDate || undefined,
+        to: filterToDate || undefined,
+      })
+      toast.success('PDF de marcaciones exportado')
+    } catch (e) {
+      console.error(e)
+      toast.error('Error al exportar marcaciones')
+    }
+  }
 
   // ─── Cargar patentes ───
   const fetchPatentes = useCallback(async (isRefresh = false) => {
@@ -1719,6 +1739,15 @@ export function QrRondasModule() {
                       <Trash2 className="w-3 h-3 mr-1" /> Eliminar pruebas
                     </Button>
                   )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={exportMarcacionesMasivas}
+                    disabled={scans.length === 0}
+                    title="Exportar marcaciones masivas ordenadas por trabajador, día y hora"
+                  >
+                    <FileDown className="w-3 h-3 mr-1" /> Exportar PDF Masivo
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"

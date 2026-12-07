@@ -258,3 +258,60 @@ export async function exportTablaMasivaPDF(title: string, rows: AnyRow[], column
   })
   doc.save(title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,40) + '-' + new Date().toISOString().slice(0,10) + '.pdf')
 }
+
+
+export async function exportRondasMarcacionesPDF(scans: AnyRow[], opts?: { title?: string; from?: string; to?: string }) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const title = opts?.title || 'MARCACIONES DE RONDAS - EXPORTACIÓN MASIVA'
+  const subtitle = `Generado: ${new Date().toLocaleString('es-CL')}${opts?.from || opts?.to ? ' | Rango: ' + (opts?.from||'-') + ' a ' + (opts?.to||'-') : ''} | Total: ${scans.length}`
+  addHeader(doc, title, subtitle)
+
+  const sorted = [...scans].sort((a,b) => {
+    const wa = String(a.scannedBy||'').localeCompare(String(b.scannedBy||''), 'es')
+    if (wa !== 0) return wa
+    const da = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    return da
+  })
+
+  const summaryMap = new Map<string, { trabajador: string; dia: string; marcas: number }>()
+  for (const s of sorted) {
+    const trabajador = String(s.scannedBy||'Sin nombre')
+    const d = new Date(s.createdAt)
+    const dia = isNaN(d.getTime()) ? '-' : d.toLocaleDateString('es-CL')
+    const key = trabajador + '||' + dia
+    const cur = summaryMap.get(key) || { trabajador, dia, marcas: 0 }
+    cur.marcas++
+    summaryMap.set(key, cur)
+  }
+  const summary = Array.from(summaryMap.values()).sort((a,b)=> a.trabajador.localeCompare(b.trabajador,'es') || a.dia.localeCompare(b.dia,'es'))
+
+  autoTable(doc, {
+    startY: 34,
+    head: [['Trabajador', 'Día', 'Marcas realizadas']],
+    body: summary.map(r => [r.trabajador, r.dia, String(r.marcas)]),
+    styles: { fontSize: 9, cellPadding: 2 },
+    headStyles: { fillColor: [15, 32, 68] },
+  })
+
+  let y = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 8 : 60
+  if (y > 250) { doc.addPage(); y = 20 }
+  doc.setFontSize(11)
+  doc.text('Detalle de marcaciones (ordenado por trabajador, día y hora)', 14, y)
+  y += 2
+
+  autoTable(doc, {
+    startY: y,
+    head: [['Trabajador', 'Día', 'Hora', 'Ubicación', 'Código', 'Notas']],
+    body: sorted.map(s => {
+      const d = new Date(s.createdAt)
+      const dia = isNaN(d.getTime()) ? '-' : d.toLocaleDateString('es-CL')
+      const hora = isNaN(d.getTime()) ? '-' : d.toLocaleTimeString('es-CL', { hour:'2-digit', minute:'2-digit', second:'2-digit' })
+      return [String(s.scannedBy||'-'), dia, hora, String(s.location?.name || s.location?.location || '-'), String(s.location?.code || '-'), String(s.notes || '-')]
+    }),
+    styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak' },
+    headStyles: { fillColor: [15, 32, 68] },
+    columnStyles: { 5: { cellWidth: 45 } },
+  })
+
+  doc.save(`marcaciones-rondas-${new Date().toISOString().slice(0,10)}.pdf`)
+}
