@@ -1,15 +1,17 @@
 /**
- * Workera API Client v8.0 (Desktop)
+ * Workera API Client (Desktop)
  * ==================================
- * Credentials are stored in localStorage and sent with each request
- * to the Edge Proxy, which forwards them to Workera API.
+ * Credentials are stored in localStorage and sent with each request.
  *
- * Per Manual API Workera v1.4:
- *   Base URL: https://workera.com/apiClient/v1/{endpoint}
- *   Auth: API_USER + API_KEY headers
+ * Modes:
+ * - proxy: /api/workera/proxy (Vercel Edge, recomendado)
+ * - cloudflare: Cloudflare Worker proxy
+ * - direct: browser -> Workera API (puede fallar por CORS/geo)
  */
 
 const PROXY_URL = '/api/workera/proxy';
+const CF_WORKER_URL = 'https://workera-proxy.asesoriasintegralescyj.workers.dev';
+const DIRECT_BASE_URL = 'https://workera.com/apiClient/v1';
 const TIMEOUT_MS = 20000;
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 1500;
@@ -43,7 +45,7 @@ export function hasCredentials(): boolean {
 }
 
 // ── Connection mode ──
-export type ConnectionMode = 'proxy' | 'direct';
+export type ConnectionMode = 'proxy' | 'cloudflare' | 'direct';
 
 let currentMode: ConnectionMode = 'proxy';
 
@@ -57,7 +59,7 @@ export function setConnectionMode(mode: ConnectionMode): void {
 export function getConnectionMode(): ConnectionMode {
   if (typeof window !== 'undefined') {
     const stored = localStorage.getItem('workera_mode');
-    if (stored === 'proxy' || stored === 'direct') return stored;
+    if (stored === 'proxy' || stored === 'cloudflare' || stored === 'direct') return stored;
   }
   return currentMode;
 }
@@ -174,7 +176,8 @@ async function proxyFetch(url: string, options: RequestInit): Promise<Response> 
 /**
  * Build headers with credentials from localStorage
  */
-function buildHeaders(): Record<string, string> {
+
+function buildCredHeaders(): Record<string, string> {
   const creds = getCredentials();
   const headers: Record<string, string> = {};
   if (creds?.apiUser) headers['X-Api-User'] = creds.apiUser;
@@ -182,79 +185,77 @@ function buildHeaders(): Record<string, string> {
   return headers;
 }
 
-// ── API Object ──
+function cleanParams(params: Record<string, string | undefined | null>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '' && v !== 'all') out[k] = String(v);
+  }
+  return out;
+}
+
+async function requestWorkera(endpoint: string, params: Record<string, string | undefined | null> = {}): Promise<any> {
+  const mode = getConnectionMode();
+  const clean = cleanParams(params);
+  const creds = getCredentials();
+  const credHeaders = buildCredHeaders();
+
+  let url = '';
+  const headers: Record<string, string> = { Accept: 'application/json' };
+
+  if (mode === 'direct') {
+    if (!creds?.apiUser || !creds?.apiKey) {
+      throw new Error('Credenciales no configuradas. Ingresa API_USER y API_KEY.');
+    }
+    const qs = new URLSearchParams(clean).toString();
+    url = `${DIRECT_BASE_URL}/${endpoint}${qs ? '?' + qs : ''}`;
+    headers['API_USER'] = creds.apiUser;
+    headers['API_KEY'] = creds.apiKey;
+  } else if (mode === 'cloudflare') {
+    const qs = new URLSearchParams({ endpoint, ...clean }).toString();
+    url = `${CF_WORKER_URL}?${qs}`;
+    Object.assign(headers, credHeaders);
+  } else {
+    const qs = new URLSearchParams({ endpoint, ...clean }).toString();
+    url = `${PROXY_URL}?${qs}`;
+    Object.assign(headers, credHeaders);
+  }
+
+  const resp = await proxyFetch(url, { method: 'GET', headers });
+
+  const text = await resp.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: String(text || '').slice(0, 300) }; }
+
+  if (!resp.ok) {
+    const msg = data?.error || data?.message || ('Error ' + resp.status);
+    const err: any = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    err.status = resp.status;
+    err.data = data;
+    err.geoBlocked = resp.status === 406 || /geo|country|bloque|cloudfront/i.test(String(msg) + ' ' + JSON.stringify(data||{}));
+    throw err;
+  }
+  return data;
+}
+
 export const workeraApi = {
-  /**
-   * Obtener sucursales (branch offices)
-   * GET /api/workera/proxy?endpoint=branchOffice&page=1
-   */
   async getBranchOffices(page: number = 1): Promise<{ data: WorkeraBranchOffice[]; page: number; totalPages: number; totalResult: number }> {
-    const credsHeaders = buildHeaders();
-    const qp = new URLSearchParams({ endpoint: 'branchOffice', page: String(page) });
-    Object.entries(credsHeaders).forEach(([k, v]) => qp.set(k, v));
-
-    const resp = await proxyFetch(`${PROXY_URL}?${qp.toString()}`, { method: 'GET' });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: 'Error desconocido' }));
-      throw new Error(err.error || `Error ${resp.status}`);
-    }
-    return resp.json();
+    return requestWorkera('branchOffice', { page: String(page) });
   },
-
-  /**
-   * Obtener empleados con filtros
-   * GET /api/workera/proxy?endpoint=employee&page=1&employees=searchTerm&branchOffice=code
-   */
-  async getEmployees(params: {
-    page?: number;
-    employees?: string;
-    branchOffice?: string;
-  } = {}): Promise<PaginatedResponse<WorkeraEmployee>> {
-    const credsHeaders = buildHeaders();
-    const queryParams = new URLSearchParams();
-    queryParams.set('endpoint', 'employee');
-    queryParams.set('page', String(params.page || 1));
-    if (params.employees) queryParams.set('employees', params.employees);
-    if (params.branchOffice) queryParams.set('branchOffice', params.branchOffice);
-    Object.entries(credsHeaders).forEach(([k, v]) => queryParams.set(k, v));
-
-    const resp = await proxyFetch(`${PROXY_URL}?${queryParams.toString()}`, { method: 'GET' });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: 'Error desconocido' }));
-      throw new Error(err.error || `Error ${resp.status}`);
-    }
-    return resp.json();
+  async getEmployees(params: { page?: number; employees?: string; branchOffice?: string; } = {}): Promise<PaginatedResponse<WorkeraEmployee>> {
+    return requestWorkera('employee', {
+      page: String(params.page || 1),
+      employees: params.employees,
+      branchOffice: params.branchOffice,
+    });
   },
-
-  /**
-   * Obtener registros de asistencia
-   * GET /api/workera/proxy?endpoint=attendanceData&page=1&start=dateFrom&end=dateTo&employees=code
-   * Per Manual v1.4: start/end required, employee filter is 'employees' param
-   */
-  async getAttendance(params: {
-    page?: number;
-    start?: string;
-    end?: string;
-    employees?: string;
-    branchOffice?: string;
-    department?: string;
-  } = {}): Promise<PaginatedResponse<WorkeraAttendanceRecord>> {
-    const credsHeaders = buildHeaders();
-    const queryParams = new URLSearchParams();
-    queryParams.set('endpoint', 'attendanceData');
-    queryParams.set('page', String(params.page || 1));
-    if (params.start) queryParams.set('start', params.start);
-    if (params.end) queryParams.set('end', params.end);
-    if (params.employees) queryParams.set('employees', params.employees);
-    if (params.branchOffice) queryParams.set('branchOffice', params.branchOffice);
-    if (params.department) queryParams.set('department', params.department);
-    Object.entries(credsHeaders).forEach(([k, v]) => queryParams.set(k, v));
-
-    const resp = await proxyFetch(`${PROXY_URL}?${queryParams.toString()}`, { method: 'GET' });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: 'Error desconocido' }));
-      throw new Error(err.error || `Error ${resp.status}`);
-    }
-    return resp.json();
+  async getAttendance(params: { page?: number; start?: string; end?: string; employees?: string; branchOffice?: string; department?: string; } = {}): Promise<PaginatedResponse<WorkeraAttendanceRecord>> {
+    return requestWorkera('attendanceData', {
+      page: String(params.page || 1),
+      start: params.start,
+      end: params.end,
+      employees: params.employees,
+      branchOffice: params.branchOffice,
+      department: params.department,
+    });
   },
 };

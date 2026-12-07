@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
   // Diagnostic endpoint
   if (action === 'diag') {
     const hasCreds = !!(apiUser && apiKey);
-    let testResult: { status: number; ok: boolean; ct: string; body: string } | null = null;
+    let testResult: { ok: boolean; status: number; ct: string; text: string } | null = null;
     if (hasCreds) {
       testResult = await callWorkera('branchOffice', 'page=1', 'GET', null, apiUser, apiKey);
     }

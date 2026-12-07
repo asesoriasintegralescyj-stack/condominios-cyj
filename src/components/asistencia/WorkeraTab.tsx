@@ -103,7 +103,6 @@ export default function WorkeraTab() {
   const handleTestConnection = useCallback(async () => {
     setConnection({ status: 'testing' })
     try {
-      // Probar usando la API real con el modo actual de conexión
       const result = await workeraApi.getBranchOffices(1)
       setConnection({
         status: 'connected',
@@ -111,35 +110,53 @@ export default function WorkeraTab() {
           status: 'ok',
           runtime: connectionMode,
           timestamp: new Date().toISOString(),
-          apiBase: 'https://workera.com/apiClient/v1',
-          credentials: 'embedded',
+          apiBase: connectionMode === 'direct' ? 'https://workera.com/apiClient/v1' : (connectionMode === 'cloudflare' ? 'Cloudflare Worker' : '/api/workera/proxy'),
+          credentials: checkHasCredentials() ? 'localStorage' : 'server/env (proxy)',
           cacheSize: 0,
-          edgeLocation: { country: 'CL (browser)', city: 'user-location' },
+          edgeLocation: { country: 'n/a', city: 'n/a' },
         },
         geoTest: { geoTest: 'OK', data: result },
       })
       toast.success(`Conexión exitosa (modo: ${connectionMode})`)
     } catch (err: any) {
-      const isGeo = err.message?.includes('geo') || err.message?.includes('406') || err.message?.includes('Country') || err.geoBlocked
+      const msg = err?.message || 'Error desconocido'
+      const isGeo = !!err?.geoBlocked || /geo|406|country|cloudfront/i.test(msg)
+      const isAuth = err?.status === 401 || /credencial|401|unauthorized/i.test(msg)
       setConnection({
         status: 'error',
         error: isGeo
-          ? `Geo-block en modo ${connectionMode}. Workera bloquea peticiones desde este origen.`
-          : err.message || 'Error desconocido',
-        geoTest: { geoTest: 'FAILED', error: err.message },
+          ? `Geo-block en modo ${connectionMode}. ${msg}`
+          : isAuth
+            ? `Credenciales faltantes/inválidas. ${msg}`
+            : msg,
+        geoTest: { geoTest: 'FAILED', error: msg },
       })
-      toast.error(isGeo ? `Geo-block (${connectionMode}). Intenta modo "Directo" si estás en Chile.` : `Error: ${err.message}`)
+      toast.error(isGeo ? `Geo-block (${connectionMode}). Prueba otro modo.` : isAuth ? 'Configura API_USER/API_KEY de Workera.' : `Error: ${msg}`)
     }
   }, [connectionMode])
 
+  const loadServerCredentials = useCallback(async () => {
+    try {
+      const res = await fetch('/api/workera/credentials', { cache: 'no-store' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data?.error || `Error ${res.status}`)
+      if (!data?.apiUser || !data?.apiKey) throw new Error('El servidor no devolvió credenciales')
+      setCredentials({ apiUser: data.apiUser, apiKey: data.apiKey })
+      toast.success('Credenciales cargadas desde servidor')
+    } catch (err: any) {
+      toast.error(`No se pudieron cargar credenciales del servidor: ${err.message}`)
+    }
+  }, [])
+
   // Load employees
-  const loadEmployees = useCallback(async (page: number) => {
+  const loadEmployees = useCallback(async (page: number, branchOverride?: string) => {
     setEmployeesLoading(true)
     try {
+      const branch = (branchOverride ?? selectedBranch)
       const result = await workeraApi.getEmployees({
         page,
         employees: employeesSearch || undefined,
-        branchOffice: selectedBranch || undefined,
+        branchOffice: branch && branch !== 'all' ? branch : undefined,
       })
       setEmployees(result.data || [])
       setEmployeesPage(result.page)
@@ -166,15 +183,17 @@ export default function WorkeraTab() {
   }, [])
 
   // Load attendance
-  const loadAttendance = useCallback(async (page: number) => {
+  const loadAttendance = useCallback(async (page: number, opts?: { branch?: string; employee?: string }) => {
     setAttendanceLoading(true)
     try {
+      const branch = opts?.branch ?? selectedBranch
+      const employee = opts?.employee ?? selectedEmployeeCode
       const result = await workeraApi.getAttendance({
         start: dateFrom,
         end: dateTo,
         page,
-        employees: selectedEmployeeCode || undefined,
-        branchOffice: selectedBranch || undefined,
+        employees: employee || undefined,
+        branchOffice: branch && branch !== 'all' ? branch : undefined,
       })
       setAttendance(result.data || [])
       setAttendancePage(result.page)
@@ -271,23 +290,23 @@ export default function WorkeraTab() {
               {connection.status === 'testing' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
               Probar Conexión
             </Button>
-            <Select value={connectionMode} onValueChange={v => handleModeChange(v as ConnectionMode)}>
-              <SelectTrigger className="h-8 text-xs w-[200px]">
+            <Button size="sm" variant="outline" onClick={loadServerCredentials}>
+              Cargar credenciales servidor
+            </Button>
+            <Select value={connectionMode} onValueChange={v => { handleModeChange(v as ConnectionMode) }}>
+              <SelectTrigger className="h-8 text-xs w-[260px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="proxy">
-                  <Zap className="h-3 w-3 inline mr-1" /> Proxy (Vercel Edge)
-                </SelectItem>
-                <SelectItem value="cloudflare">
-                  <Zap className="h-3 w-3 inline mr-1" /> Cloudflare Worker
-                </SelectItem>
-                <SelectItem value="direct">
-                  <Zap className="h-3 w-3 inline mr-1" /> Directo (Browser)
-                </SelectItem>
+                <SelectItem value="proxy">Proxy (Vercel / recomendado)</SelectItem>
+                <SelectItem value="cloudflare">Cloudflare Worker</SelectItem>
+                <SelectItem value="direct">Directo navegador (puede fallar por CORS)</SelectItem>
               </SelectContent>
             </Select>
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            Recomendado: <b>Proxy</b>. Si hay geo-block, prueba <b>Cloudflare</b>. "Directo" solo funciona si Workera permite CORS desde el navegador.
+          </p>
 
           {/* Credenciales */}
           <Collapsible open={configOpen} onOpenChange={setConfigOpen}>
@@ -382,7 +401,7 @@ export default function WorkeraTab() {
                   </div>
                   <div className="min-w-[180px]">
                     <label className="text-xs text-muted-foreground mb-1 block">Sucursal</label>
-                    <Select value={selectedBranch} onValueChange={v => { setSelectedBranch(v); loadEmployees(1) }}>
+                    <Select value={selectedBranch} onValueChange={v => { setSelectedBranch(v); loadEmployees(1, v) }}>
                       <SelectTrigger className="h-8 text-sm">
                         <SelectValue placeholder="Todas" />
                       </SelectTrigger>
@@ -487,7 +506,7 @@ export default function WorkeraTab() {
                   </div>
                   <div className="min-w-[160px]">
                     <label className="text-xs text-muted-foreground mb-1 block">Sucursal</label>
-                    <Select value={selectedBranch} onValueChange={setSelectedBranch}>
+                    <Select value={selectedBranch} onValueChange={(v) => { setSelectedBranch(v); /* recarga por efecto */ }}>
                       <SelectTrigger className="h-8 text-sm">
                         <SelectValue placeholder="Todas" />
                       </SelectTrigger>
@@ -632,12 +651,12 @@ export default function WorkeraTab() {
                     <div className="flex items-center gap-2 text-xs">
                       <Info className="h-3 w-3 text-muted-foreground" />
                       <span className="text-muted-foreground">Sucursal:</span>
-                      <span>{selectedAttendance.employee?.branchOffice}</span>
+                      <span>{(selectedAttendance.employee as any)?.branchOffice || (selectedAttendance as any).branchOffice?.name || 'N/A'}</span>
                     </div>
                     <div className="flex items-center gap-2 text-xs">
                       <Info className="h-3 w-3 text-muted-foreground" />
                       <span className="text-muted-foreground">Empresa:</span>
-                      <span>{selectedAttendance.employee?.companyName}</span>
+                      <span>{(selectedAttendance.employee as any)?.companyName || 'N/A'}</span>
                     </div>
                   </div>
                 </div>
