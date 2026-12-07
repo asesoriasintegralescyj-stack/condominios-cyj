@@ -79,8 +79,8 @@ export async function GET(req: NextRequest) {
   const action = searchParams.get('action');
 
   // Extract credentials: request headers > env vars
-  const apiUser = searchParams.get('X-Api-User') || req.headers.get('X-Api-User') || process.env.WORKERA_API_USER || '';
-  const apiKey = searchParams.get('X-Api-Key') || req.headers.get('X-Api-Key') || process.env.WORKERA_API_KEY || '';
+  const apiUser = (searchParams.get('X-Api-User') || req.headers.get('X-Api-User') || process.env.WORKERA_API_USER || '').trim();
+  const apiKey = (searchParams.get('X-Api-Key') || req.headers.get('X-Api-Key') || process.env.WORKERA_API_KEY || '').trim();
 
   // Diagnostic endpoint
   if (action === 'diag') {
@@ -154,8 +154,8 @@ export async function POST(req: NextRequest) {
     const { endpoint, body: apiBody, method } = body;
 
     // Extract credentials: request headers > env vars
-    const apiUser = req.headers.get('X-Api-User') || process.env.WORKERA_API_USER || '';
-    const apiKey = req.headers.get('X-Api-Key') || process.env.WORKERA_API_KEY || '';
+    const apiUser = (req.headers.get('X-Api-User') || process.env.WORKERA_API_USER || '').trim();
+    const apiKey = (req.headers.get('X-Api-Key') || process.env.WORKERA_API_KEY || '').trim();
 
     if (!endpoint) {
       return NextResponse.json({ error: 'Falta "endpoint"' }, { status: 400 });

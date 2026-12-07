@@ -103,6 +103,10 @@ export default function WorkeraTab() {
 
   // Test connection
   const handleTestConnection = useCallback(async () => {
+    // Guardar automáticamente lo que esté en los inputs antes de probar
+    const u = apiUserInput.trim()
+    const k = apiKeyInput.trim()
+    if (u || k) setCredentials({ apiUser: u, apiKey: k })
     setConnection({ status: 'testing' })
     try {
       const result = await workeraApi.getBranchOffices(1)
@@ -135,7 +139,7 @@ export default function WorkeraTab() {
       })
       toast.error(isGeo ? `Geo-block (${connectionMode}). Prueba otro modo.` : isAuth ? 'Configura API_USER/API_KEY de Workera.' : `Error: ${msg}`)
     }
-  }, [connectionMode])
+  }, [connectionMode, apiUserInput, apiKeyInput])
 
   const loadServerCredentials = useCallback(async () => {
     try {

@@ -28,14 +28,17 @@ export function getCredentials(): WorkeraCredentials | null {
   if (typeof window === 'undefined') return null;
   try {
     const stored = localStorage.getItem(CREDS_KEY);
-    if (stored) return JSON.parse(stored);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      return { apiUser: String(parsed?.apiUser || '').trim(), apiKey: String(parsed?.apiKey || '').trim() };
+    }
   } catch {}
   return null;
 }
 
 export function setCredentials(creds: WorkeraCredentials): void {
   if (typeof window !== 'undefined') {
-    localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
+    localStorage.setItem(CREDS_KEY, JSON.stringify({ apiUser: String(creds.apiUser || '').trim(), apiKey: String(creds.apiKey || '').trim() }));
   }
 }
 
