@@ -101,6 +101,14 @@ export default function WorkeraTab() {
   const [apiUserInput, setApiUserInput] = useState(() => getCredentials()?.apiUser || '')
   const [apiKeyInput, setApiKeyInput] = useState(() => getCredentials()?.apiKey || '')
 
+  // Reporte mensual
+  const [reportMonth, setReportMonth] = useState(() => String(new Date().getMonth() + 1).padStart(2, '0'))
+  const [reportYear, setReportYear] = useState(() => String(new Date().getFullYear()))
+  const [toleranceMinutes, setToleranceMinutes] = useState(10)
+  const [expectedEntryTime, setExpectedEntryTime] = useState('08:00')
+  const [reportLoading, setReportLoading] = useState(false)
+  const [reportRows, setReportRows] = useState<any[]>([])
+
   // Test connection
   const handleTestConnection = useCallback(async () => {
     // Guardar automáticamente lo que esté en los inputs antes de probar
@@ -239,6 +247,145 @@ export default function WorkeraTab() {
     return emp ? `${emp.name} ${emp.lastName}` : String(code)
   }
 
+
+  const generateMonthlyReport = async () => {
+    setReportLoading(true)
+    try {
+      const year = Number(reportYear)
+      const month = Number(reportMonth)
+      const start = new Date(year, month - 1, 1)
+      const end = new Date(year, month, 0)
+      const startStr = start.toISOString().slice(0,10)
+      const endStr = end.toISOString().slice(0,10)
+
+      // traer todas las páginas
+      let page = 1
+      let totalPages = 1
+      const all: WorkeraAttendanceRecord[] = []
+      while (page <= totalPages && page <= 50) {
+        const res = await workeraApi.getAttendance({ start: startStr, end: endStr, page })
+        const data = Array.isArray(res?.data) ? res.data : []
+        all.push(...data)
+        totalPages = Number(res?.totalPages || 1)
+        page++
+      }
+
+      // agrupar por trabajador y día
+      const byWorker = new Map<string, any>()
+      for (const rec of all) {
+        const code = String(rec.employee?.code || 'SIN-CODIGO')
+        const name = `${rec.employee?.name || ''} ${rec.employee?.lastName || ''}`.trim() || code
+        if (!byWorker.has(code)) byWorker.set(code, { code, name, days: new Map(), total: 0, onTime: 0, late: 0, absent: 0, lateMinutesTotal: 0 })
+        const w = byWorker.get(code)
+        const d = new Date(rec.attendanceDate)
+        if (isNaN(d.getTime())) continue
+        const dayKey = d.toISOString().slice(0,10)
+        if (!w.days.has(dayKey)) w.days.set(dayKey, [])
+        w.days.get(dayKey).push(rec)
+      }
+
+      const [expH, expM] = expectedEntryTime.split(':').map(Number)
+      const rows: any[] = []
+      for (const w of byWorker.values()) {
+        const dayRows: any[] = []
+        for (const [dayKey, recs] of w.days.entries()) {
+          // primera marca del día
+          const sorted = recs.slice().sort((a:any,b:any)=> new Date(a.attendanceDate).getTime() - new Date(b.attendanceDate).getTime())
+          const first = sorted[0]
+          const dt = new Date(first.attendanceDate)
+          const minutes = dt.getHours()*60 + dt.getMinutes()
+          const expected = (expH||0)*60 + (expM||0)
+          const diff = minutes - expected // positivo = atraso
+          const isLateType = Number(first.attendanceType) === 1
+          const lateMinutes = Math.max(0, diff)
+          let status: 'green'|'yellow'|'red' = 'green'
+          let label = 'En horario'
+          if (Number(first.attendanceType) === 3 || String(first.attendanceStatus).toLowerCase().includes('ausen')) {
+            status = 'red'; label = 'Inasistencia'
+          } else if (isLateType || diff > toleranceMinutes) {
+            status = 'yellow'; label = 'Atraso'
+          } else {
+            status = 'green'; label = 'En horario'
+          }
+          // si llegó antes o dentro de tolerancia, verde
+          if (status !== 'red' && diff <= toleranceMinutes) { status = 'green'; label = 'En horario' }
+          // si llegó tarde más allá tolerancia, amarillo
+          if (status !== 'red' && diff > toleranceMinutes) { status = 'yellow'; label = 'Atraso' }
+
+          dayRows.push({
+            day: dayKey,
+            firstMark: dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}),
+            lateMinutes: lateMinutes > 0 ? lateMinutes : 0,
+            status,
+            label,
+            marks: sorted.length,
+          })
+        }
+        dayRows.sort((a,b)=>a.day.localeCompare(b.day))
+        const onTime = dayRows.filter(d=>d.status==='green').length
+        const late = dayRows.filter(d=>d.status==='yellow').length
+        const absent = dayRows.filter(d=>d.status==='red').length
+        const lateMinutesTotal = dayRows.filter(d=>d.status==='yellow').reduce((acc,d)=>acc+(d.lateMinutes||0),0)
+        rows.push({ code: w.code, name: w.name, onTime, late, absent, lateMinutesTotal, totalDays: dayRows.length, days: dayRows })
+      }
+      rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
+      setReportRows(rows)
+      toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones`)
+    } catch (err:any) {
+      console.error(err)
+      toast.error(`Error reporte mensual: ${err.message || err}`)
+    } finally {
+      setReportLoading(false)
+    }
+  }
+
+  const exportMonthlyReport = async () => {
+    if (reportRows.length === 0) { toast.error('Primero genera el reporte'); return }
+    const { default: jsPDF } = await import('jspdf')
+    const { default: autoTable } = await import('jspdf-autotable')
+    const doc = new jsPDF({ unit:'mm', format:'a4' })
+    doc.setFillColor(15,32,68)
+    doc.rect(0,0,210,28,'F')
+    doc.setTextColor(255,255,255)
+    doc.setFontSize(14)
+    doc.text('REPORTE MENSUAL ASISTENCIA WORKERA', 14, 14)
+    doc.setFontSize(9)
+    doc.text(`Periodo: ${reportMonth}/${reportYear} | Entrada esperada: ${expectedEntryTime} | Tolerancia: ${toleranceMinutes} min | Generado: ${new Date().toLocaleString('es-CL')}`, 14, 22)
+    doc.setTextColor(0,0,0)
+
+    autoTable(doc, {
+      startY: 34,
+      head: [['Trabajador','Código','Días marcados','En horario (verde)','Atrasos (amarillo)','Min. atraso total','Inasistencias (rojo)']],
+      body: reportRows.map(r=>[r.name, r.code, String(r.totalDays), String(r.onTime), String(r.late), String(r.lateMinutesTotal), String(r.absent)]),
+      styles:{fontSize:8, cellPadding:2},
+      headStyles:{fillColor:[15,32,68]},
+    })
+
+    let y = (doc as any).lastAutoTable?.finalY + 8 || 60
+    for (const r of reportRows) {
+      if (y > 250) { doc.addPage(); y = 20 }
+      doc.setFontSize(10)
+      doc.text(`${r.name} (${r.code})`, 14, y)
+      y += 2
+      autoTable(doc, {
+        startY: y,
+        head: [['Día','Primera marca','Min. atraso','Estado','Marcas']],
+        body: r.days.map((d:any)=>[d.day, d.firstMark, String(d.lateMinutes), d.label, String(d.marks)]),
+        styles:{fontSize:7, cellPadding:1.5},
+        headStyles:{fillColor:[51,65,85]},
+        didParseCell: function(data:any){
+          if(data.section==='body' && data.column.index===3){
+            const v = data.cell.raw
+            if(v==='En horario'){ data.cell.styles.textColor=[22,101,52]; data.cell.styles.fontStyle='bold' }
+            if(v==='Atraso'){ data.cell.styles.textColor=[180,83,9]; data.cell.styles.fontStyle='bold' }
+            if(v==='Inasistencia'){ data.cell.styles.textColor=[185,28,28]; data.cell.styles.fontStyle='bold' }
+          }
+        }
+      })
+      y = (doc as any).lastAutoTable.finalY + 6
+    }
+    doc.save(`reporte-asistencia-workera-${reportYear}-${reportMonth}.pdf`)
+  }
   return (
     <div className="space-y-4">
       {/* Connection Status */}
@@ -378,6 +525,72 @@ export default function WorkeraTab() {
             </Button>
           </div>
 
+
+          {/* REPORTE MENSUAL */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Reporte mensual (atrasos / inasistencias)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-2 items-end">
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Mes</label>
+                  <Input type="number" min={1} max={12} value={reportMonth} onChange={e=>setReportMonth(e.target.value)} className="h-8 w-24" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Año</label>
+                  <Input type="number" min={2020} max={2100} value={reportYear} onChange={e=>setReportYear(e.target.value)} className="h-8 w-28" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Hora entrada esperada</label>
+                  <Input type="time" value={expectedEntryTime} onChange={e=>setExpectedEntryTime(e.target.value)} className="h-8 w-32" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1 block">Tolerancia atraso (min)</label>
+                  <Input type="number" min={0} max={120} value={toleranceMinutes} onChange={e=>setToleranceMinutes(Number(e.target.value||0))} className="h-8 w-28" />
+                </div>
+                <Button size="sm" onClick={generateMonthlyReport} disabled={reportLoading}>
+                  {reportLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <CalendarDays className="h-3 w-3" />} Generar reporte
+                </Button>
+                <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>
+                  Exportar PDF
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Semáforo: <span className="text-green-700 font-medium">Verde</span> = en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> = atraso (supera tolerancia). <span className="text-red-700 font-medium">Rojo</span> = inasistencia (tipo ausencia). La tardanza se calcula contra la primera marca del día.
+              </p>
+              {reportRows.length > 0 && (
+                <div className="rounded-md border overflow-auto max-h-[420px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="text-xs">Trabajador</TableHead>
+                        <TableHead className="text-xs">Código</TableHead>
+                        <TableHead className="text-xs">Días</TableHead>
+                        <TableHead className="text-xs">En horario</TableHead>
+                        <TableHead className="text-xs">Atrasos</TableHead>
+                        <TableHead className="text-xs">Min. atraso</TableHead>
+                        <TableHead className="text-xs">Inasistencias</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {reportRows.map((r:any) => (
+                        <TableRow key={r.code} className="text-xs">
+                          <TableCell className="font-medium">{r.name}</TableCell>
+                          <TableCell className="font-mono">{r.code}</TableCell>
+                          <TableCell>{r.totalDays}</TableCell>
+                          <TableCell className="text-green-700 font-semibold">{r.onTime}</TableCell>
+                          <TableCell className="text-amber-700 font-semibold">{r.late}</TableCell>
+                          <TableCell>{r.lateMinutesTotal}</TableCell>
+                          <TableCell className="text-red-700 font-semibold">{r.absent}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
           {/* EMPLOYEES TAB */}
           {activeTab === 'employees' && (
             <Card>
