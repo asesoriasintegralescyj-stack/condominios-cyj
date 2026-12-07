@@ -324,8 +324,8 @@ export default function WorkeraTab() {
                     <label className="text-[10px] font-bold text-muted-foreground uppercase">API_USER</label>
                     <Input
                       placeholder="Ej: administracion... o código API"
-                      defaultValue={getCredentials()?.apiUser || ''}
-                      onChange={(e) => setCredentials({ apiKey: getCredentials()?.apiKey || '', apiUser: e.target.value })}
+                      value={apiUserInput}
+                      onChange={(e) => setApiUserInput(e.target.value)}
                       className="h-8 text-xs font-mono"
                     />
                   </div>
@@ -334,19 +334,25 @@ export default function WorkeraTab() {
                     <Input
                       type="password"
                       placeholder="Pega aquí la API Key de Workera"
-                      defaultValue={getCredentials()?.apiKey || ''}
-                      onChange={(e) => setCredentials({ apiUser: getCredentials()?.apiUser || '', apiKey: e.target.value })}
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
                       className="h-8 text-xs font-mono"
                     />
                   </div>
                 </div>
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button size="sm" variant="outline" onClick={() => { setCredentials({ apiUser: apiUserInput.trim(), apiKey: apiKeyInput.trim() }); toast.success('Credenciales guardadas en este navegador'); }}>
+                    Guardar credenciales
+                  </Button>
                   {checkHasCredentials() ? (
-                    <span className="flex items-center gap-1 text-emerald-600"><CheckCircle className="h-3 w-3" /> Credenciales configuradas en este navegador</span>
+                    <span className="flex items-center gap-1 text-emerald-600 text-xs"><CheckCircle className="h-3 w-3" /> Credenciales configuradas</span>
                   ) : (
-                    <span className="flex items-center gap-1 text-orange-500"><AlertTriangle className="h-3 w-3" /> Faltan credenciales</span>
+                    <span className="flex items-center gap-1 text-orange-500 text-xs"><AlertTriangle className="h-3 w-3" /> Faltan credenciales</span>
                   )}
                 </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Importante: <b>API_USER</b> es el usuario API/correo de Workera (ej: administracionlagunanorte@gmail.com), <b>API_KEY</b> es la llave larga.
+                </p>
               </div>
             </CollapsibleContent>
           </Collapsible>
