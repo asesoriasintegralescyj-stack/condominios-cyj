@@ -32,6 +32,7 @@ import { formatCLP, HORAS_OPTIONS } from '@/lib/utils'
 import { filtrarPersonalAsignableOT } from '@/lib/personal-cargos'
 import { apiFetch, apiPost } from '@/lib/api-client'
 import { toast } from 'sonner'
+import { exportOTsMasivoPDF } from '@/lib/export-pdf'
 import { TableroIndicadores } from '@/components/ui/tablero-indicadores'
 import {
   Plus, Pencil, Trash2, Search, Printer, Clock, Users,
@@ -1025,6 +1026,25 @@ export function OrdenesTrabajoModule() {
   const diferenciaTiempo = formData.tiempoReal - (formData.tiempoEst || tiempoEstimadoTareas)
 
   // Exportar a CSV
+  const exportMasivoOTs = async () => {
+    try {
+      toast.info('Generando PDF masivo de OTs...')
+      // Cargar detalle (con fotos/materiales/tareas) para cada OT
+      const detalles = [] as any[]
+      for (const ot of ordenes) {
+        try {
+          const res = await fetch('/api/ordenes-trabajo/' + ot.id)
+          if (res.ok) { detalles.push(await res.json()) } else { detalles.push(ot) }
+        } catch { detalles.push(ot) }
+      }
+      await exportOTsMasivoPDF(detalles)
+      toast.success('PDF masivo de OTs generado')
+    } catch (e) {
+      console.error(e)
+      toast.error('Error al exportar PDF masivo de OTs')
+    }
+  }
+
   const exportToCSV = () => {
     const headers = ['N° OT', 'Título', 'Tipo', 'Prioridad', 'Estado', 'Ubicación', 'Centro Costo', 'Fecha Inicio', 'Fecha Límite', 'Tiempo Estimado', 'Tiempo Real', 'Costo Estimado', 'Costo Real', 'Progreso', 'Asignado']
     
@@ -1074,7 +1094,7 @@ export function OrdenesTrabajoModule() {
         ]}
       />
 
-      {/* Actions */}
+            {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="w-48">
           <Select value={filterField} onValueChange={(v) => setFilterField(v as any)}>
@@ -1104,12 +1124,16 @@ export function OrdenesTrabajoModule() {
             className="pl-9"
           />
         </div>
+
         <Button variant="outline" onClick={seedCatalogs} className="flex items-center gap-2">
           <Database className="w-4 h-4" />
           Cargar Catálogos
         </Button>
         <Button variant="outline" onClick={exportToCSV}>
           <Download className="w-4 h-4 mr-1" /> Exportar CSV
+        </Button>
+        <Button variant="outline" onClick={exportMasivoOTs}>
+          <FileText className="w-4 h-4 mr-1" /> Exportar PDF Masivo
         </Button>
         <Button variant="outline" onClick={handleRefresh} disabled={loading} className="flex items-center gap-2">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />

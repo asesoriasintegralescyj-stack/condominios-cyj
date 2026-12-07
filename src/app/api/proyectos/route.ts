@@ -169,9 +169,7 @@ export async function GET(request: NextRequest) {
     if (filterCodigo) {
       where.AND = [
         ...(where.AND || []),
-        OR: [
-          { codigo: { contains: filterCodigo } },
-        ],
+        { OR: [{ codigo: { contains: filterCodigo } }] },
       ]
     }
 

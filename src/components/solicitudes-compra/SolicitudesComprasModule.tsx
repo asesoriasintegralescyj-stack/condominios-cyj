@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from 'sonner'
+import { exportSolicitudesMasivoPDF } from '@/lib/export-pdf'
 import { formatCLP } from '@/lib/utils'
 import { useSession } from '@/hooks/use-session'
 import {
@@ -194,6 +195,8 @@ export function SolicitudesComprasModule() {
   const [solicitudes, setSolicitudes] = useState<SolicitudCompra[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [codigoFilter, setCodigoFilter] = useState('')
+  const [filterField, setFilterField] = useState<'general'|'codigo'>('general')
   const [filterEstado, setFilterEstado] = useState('all')
   const [filterPrioridad, setFilterPrioridad] = useState('all')
   const [filterFechaDesde, setFilterFechaDesde] = useState('')
@@ -338,7 +341,8 @@ export function SolicitudesComprasModule() {
     setLoading(true)
     try {
       const params = new URLSearchParams()
-      if (search) params.set('search', search)
+      if (filterField === 'codigo') { if (codigoFilter) params.set('codigo', codigoFilter) }
+      else { if (search) params.set('search', search) }
       if (filterEstado !== 'all') params.set('estado', filterEstado)
       if (filterPrioridad !== 'all') params.set('prioridad', filterPrioridad)
       if (filterFechaDesde) params.set('fechaDesde', filterFechaDesde)
@@ -363,7 +367,7 @@ export function SolicitudesComprasModule() {
   useEffect(() => {
     const t = setTimeout(() => { void fetchSolicitudes() }, 300)
     return () => clearTimeout(t)
-  }, [search, filterEstado, filterPrioridad, filterFechaDesde, filterFechaHasta])
+  }, [search, codigoFilter, filterField, filterEstado, filterPrioridad, filterFechaDesde, filterFechaHasta])
 
   const stats = useMemo(() => {
     const total = solicitudes.length
@@ -643,6 +647,25 @@ export function SolicitudesComprasModule() {
     URL.revokeObjectURL(link.href)
   }
 
+  const exportMasivoSC = async () => {
+    try {
+      toast.info('Generando PDF masivo de Solicitudes de Compra...')
+      const detalles: any[] = []
+      for (const sc of solicitudes) {
+        try {
+          const res = await fetch('/api/solicitudes-compra/' + sc.id)
+          if (res.ok) { const d = await res.json(); detalles.push(d.solicitud || d) }
+          else { detalles.push(sc) }
+        } catch { detalles.push(sc) }
+      }
+      await exportSolicitudesMasivoPDF(detalles)
+      toast.success('PDF masivo de SC generado')
+    } catch (e) {
+      console.error(e)
+      toast.error('Error al exportar PDF masivo de SC')
+    }
+  }
+
   // Exporta todos los PDFs (respaldos/adjuntos de email) de las solicitudes filtradas en un ZIP
   const exportarPDFs = async () => {
     setExportandoPdfs(true)
@@ -697,9 +720,18 @@ export function SolicitudesComprasModule() {
 
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-3">
+        <div className="w-44 min-w-[160px]">
+          <Select value={filterField} onValueChange={(v)=>setFilterField(v as any)}>
+            <SelectTrigger><SelectValue placeholder="Filtrar por..." /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="general">Búsqueda general</SelectItem>
+              <SelectItem value="codigo">Código SC</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="relative flex-1 min-w-[180px] max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <Input placeholder="Buscar por código, título, proyecto, OT..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
+          <Input placeholder={filterField==='codigo' ? 'Ej: SC-001' : 'Buscar por código, título, proyecto, OT...'} value={filterField==='codigo'?codigoFilter:search} onChange={(e)=>{const v=e.target.value; if(filterField==='codigo'){setCodigoFilter(v); setSearch('');} else {setSearch(v); setCodigoFilter('');}}} className="pl-9" />
         </div>
         <Select value={filterEstado} onValueChange={setFilterEstado}>
           <SelectTrigger className="w-[150px]"><SelectValue placeholder="Estado" /></SelectTrigger>
@@ -723,6 +755,9 @@ export function SolicitudesComprasModule() {
         </Button>
         <Button variant="outline" onClick={exportToCSV}>
           <Download className="w-4 h-4 mr-1" /> CSV
+        </Button>
+        <Button variant="outline" onClick={exportMasivoSC} disabled={solicitudes.length===0}>
+          <FileText className="w-4 h-4 mr-1" /> PDF Masivo
         </Button>
         <Button variant="outline" onClick={exportarPDFs} disabled={exportandoPdfs}>
           {exportandoPdfs ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <FileArchive className="w-4 h-4 mr-1" />} PDFs (ZIP)

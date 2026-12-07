@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import { useSession } from '@/hooks/use-session'
 import { toast } from 'sonner'
+import { exportProyectosMasivoPDF } from '@/lib/export-pdf'
 import { TableroIndicadores } from '@/components/ui/tablero-indicadores'
 import { verDocumentoEnVentana } from '@/lib/utils'
 import { useAppStore } from '@/lib/store'
@@ -356,6 +357,8 @@ export function ProyectosModule() {
   const [ganttFiltroEstado, setGanttFiltroEstado] = useState<string>('todos')
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [codigoFilter, setCodigoFilter] = useState('')
+  const [filterField, setFilterField] = useState<'general' | 'codigo' | 'nombre' | 'estado' | 'categoria'>('general')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
   const [editingProy, setEditingProy] = useState<Proyecto | null>(null)
@@ -448,10 +451,17 @@ export function ProyectosModule() {
   // ============================================
   // Fetchers
   // ============================================
-  const fetchProyectos = useCallback(async (searchTerm = '') => {
+  const fetchProyectos = useCallback(async (searchTerm = '', codigo = '', field: string = 'general') => {
     setLoading(true)
     try {
-      const url = searchTerm ? `/api/proyectos?search=${encodeURIComponent(searchTerm)}` : '/api/proyectos'
+      const params = new URLSearchParams()
+      if (field === 'codigo') {
+        if (codigo) params.set('codigo', codigo)
+      } else {
+        if (searchTerm) params.set('search', searchTerm)
+      }
+      const qs = params.toString()
+      const url = qs ? `/api/proyectos?${qs}` : '/api/proyectos'
       const res = await fetch(url)
       const data = await res.json()
       setProyectos(Array.isArray(data) ? data : [])
@@ -637,6 +647,24 @@ export function ProyectosModule() {
     })
     return Array.from(set).sort()
   }, [proyectos])
+
+  const exportMasivoProyectos = async () => {
+    try {
+      toast.info('Generando PDF masivo de Proyectos...')
+      const detalles: any[] = []
+      for (const p of proyectos) {
+        try {
+          const res = await fetch('/api/proyectos/' + p.id)
+          if (res.ok) { detalles.push(await res.json()) } else { detalles.push(p) }
+        } catch { detalles.push(p) }
+      }
+      await exportProyectosMasivoPDF(detalles)
+      toast.success('PDF masivo de Proyectos generado')
+    } catch (e) {
+      console.error(e)
+      toast.error('Error al exportar PDF masivo de Proyectos')
+    }
+  }
 
   // Exportar informe a CSV
   const exportarInformeCSV = () => {
@@ -906,9 +934,9 @@ export function ProyectosModule() {
   }, [fetchProyectos, fetchPersonal, fetchCatalogos])
 
   useEffect(() => {
-    const timeout = setTimeout(() => fetchProyectos(search), 300)
+    const timeout = setTimeout(() => fetchProyectos(search, codigoFilter, filterField), 300)
     return () => clearTimeout(timeout)
-  }, [search, fetchProyectos])
+  }, [search, codigoFilter, filterField, fetchProyectos])
 
   // Consumir navigateToRecord: si alguien navegó desde otro módulo, abrir el detalle automáticamente
   useEffect(() => {
@@ -1104,7 +1132,7 @@ export function ProyectosModule() {
       }
       toast.success(editingProy ? 'Proyecto actualizado' : 'Proyecto creado')
       setDialogOpen(false)
-      fetchProyectos(search)
+      fetchProyectos(search, codigoFilter, filterField)
     } catch (error) {
       console.error('Error saving proyecto:', error)
       toast.error(error instanceof Error ? error.message : 'Error al guardar proyecto')
@@ -1116,7 +1144,7 @@ export function ProyectosModule() {
     try {
       await fetch(`/api/proyectos/${id}`, { method: 'DELETE' })
       toast.success('Proyecto eliminado')
-      fetchProyectos(search)
+      fetchProyectos(search, codigoFilter, filterField)
     } catch (error) {
       console.error('Error deleting proyecto:', error)
       toast.error('Error al eliminar proyecto')
@@ -2385,12 +2413,24 @@ export function ProyectosModule() {
 
       {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
+        <div className="w-48">
+          <Select value={filterField} onValueChange={(v) => setFilterField(v as any)}>
+            <SelectTrigger className="h-9"><SelectValue placeholder="Filtrar por..." /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="general">Búsqueda general</SelectItem>
+              <SelectItem value="codigo">Código (PROY)</SelectItem>
+              <SelectItem value="nombre">Nombre</SelectItem>
+              <SelectItem value="estado">Estado</SelectItem>
+              <SelectItem value="categoria">Categoría</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="relative flex-1 max-w-xs min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <Input
-            placeholder="Buscar..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            placeholder={filterField === 'codigo' ? 'Ej: PROY-001' : 'Buscar...'}
+            value={filterField === 'codigo' ? codigoFilter : search}
+            onChange={(e) => { const v = e.target.value; if (filterField === 'codigo') { setCodigoFilter(v); setSearch('') } else { setSearch(v); setCodigoFilter('') } }}
             className="pl-9"
           />
         </div>
@@ -2402,6 +2442,9 @@ export function ProyectosModule() {
         </Button>
         <Button variant="outline" onClick={exportToPDF} title="Exportar a PDF">
           <FileDown className="w-4 h-4 mr-1" /> Exportar PDF
+        </Button>
+        <Button variant="outline" onClick={exportMasivoProyectos} title="Exportar PDF masivo con toda la información">
+          <FileDown className="w-4 h-4 mr-1" /> PDF Masivo
         </Button>
         <Button variant="outline" onClick={exportToExcel} title="Exportar a Excel">
           <FileSpreadsheet className="w-4 h-4 mr-1" /> Exportar Excel
