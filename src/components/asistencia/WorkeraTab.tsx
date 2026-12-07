@@ -98,6 +98,8 @@ export default function WorkeraTab() {
 
   // Config collapsible
   const [configOpen, setConfigOpen] = useState(true)
+  const [apiUserInput, setApiUserInput] = useState(() => getCredentials()?.apiUser || '')
+  const [apiKeyInput, setApiKeyInput] = useState(() => getCredentials()?.apiKey || '')
 
   // Test connection
   const handleTestConnection = useCallback(async () => {
