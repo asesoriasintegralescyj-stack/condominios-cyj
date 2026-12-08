@@ -167,7 +167,7 @@ export default function WorkeraTab() {
     // Guardar automáticamente lo que esté en los inputs antes de probar
     const u = apiUserInput.trim()
     const k = apiKeyInput.trim()
-    if (u || k) setCredentials({ apiUser: u, apiKey: k })
+    if (u || k) { setCredentials({ apiUser: u, apiKey: k }); try { await fetch('/api/workera/credentials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiUser:u,apiKey:k})}) } catch {} }
     setConnection({ status: 'testing' })
     try {
       const result = await workeraApi.getBranchOffices(1)
@@ -993,7 +993,7 @@ export default function WorkeraTab() {
                     <div><label className="text-xs text-muted-foreground mb-1 block">API_KEY</label><Input type="password" value={apiKeyInput} onChange={(e)=>setApiKeyInput(e.target.value)} placeholder="Tu API Key de Workera" className="h-8 text-sm" /></div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={()=>{ const u=apiUserInput.trim(); const k=apiKeyInput.trim(); if(!u||!k){toast.error('Ingresa API_USER y API_KEY');return;} setCredentials({apiUser:u,apiKey:k}); setHasCreds(true); toast.success('Credenciales guardadas') }}><Save className="h-3 w-3 mr-1" /> Guardar credenciales</Button>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={async()=>{ const u=apiUserInput.trim(); const k=apiKeyInput.trim(); if(!u||!k){toast.error('Ingresa API_USER y API_KEY');return;} setCredentials({apiUser:u,apiKey:k}); setHasCreds(true); try { await fetch('/api/workera/credentials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiUser:u,apiKey:k})}); toast.success('Credenciales guardadas (este dispositivo y servidor)') } catch { toast.success('Credenciales guardadas en este dispositivo') } }}><Save className="h-3 w-3 mr-1" /> Guardar credenciales</Button>
                     {hasCreds && <Badge variant="outline" className="text-green-600 border-green-300 text-[10px]">Credenciales configuradas</Badge>}
                   </div>
                   <p className="text-[10px] text-muted-foreground">Se guardan localmente y se envían al proxy con cada consulta. Se guardan automáticamente al presionar “Probar Conexión”.</p>
