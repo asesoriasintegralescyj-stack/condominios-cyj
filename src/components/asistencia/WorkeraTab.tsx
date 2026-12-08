@@ -152,6 +152,7 @@ export default function WorkeraTab() {
   const [reportLoading, setReportLoading] = useState(false)
   const [reportRows, setReportRows] = useState<any[]>([])
   const [reportWorkerFilter, setReportWorkerFilter] = useState('all')
+  const [reportStatusFilter, setReportStatusFilter] = useState<'all'|'atraso'|'ausencia'|'en_horario'>('all')
 
   // Test connection
   const handleTestConnection = useCallback(async () => {
@@ -789,9 +790,6 @@ export default function WorkeraTab() {
                 </Button>
                 <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>
                   Exportar PDF
-                </Button>
-                <Button size="sm" variant="secondary" onClick={syncToAnalisis} disabled={reportLoading || connection.status !== 'connected'} title="Sincroniza marcaciones Workera (rango Desde/Hasta) al módulo Análisis/Aprobaciones">
-                  <RefreshCw className={`h-3 w-3 mr-1 ${reportLoading ? 'animate-spin' : ''}`} /> Sincronizar a Análisis
                 </Button>
               </div>
               <p className="text-[11px] text-muted-foreground">
