@@ -544,16 +544,32 @@ export default function WorkeraTab() {
       rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
       setReportRows(rows)
       if (rows.length === 0 && all.length === 0 && !overrideMonth && !overrideYear) {
-        // intentar mes anterior automáticamente
-        const prev = new Date(year, month - 2, 1)
-        const pm = String(prev.getMonth()+1).padStart(2,'0')
-        const py = String(prev.getFullYear())
-        setReportMonth(pm); setReportYear(py)
-        toast.info(`Sin marcaciones en ${String(month).padStart(2,'0')}/${year}. Cargando ${pm}/${py}...`)
-        await generateMonthlyReport(pm, py)
-        return
+        // intentar meses anteriores automáticamente
+        const candidates: Array<[string,string]> = []
+        for (let i=1; i<=6; i++) {
+          const prev = new Date(year, month - 1 - i, 1)
+          candidates.push([String(prev.getMonth()+1).padStart(2,'0'), String(prev.getFullYear())])
+        }
+        for (const [pm,py] of candidates) {
+          toast.info(`Sin datos en ${String(month).padStart(2,'0')}/${year}. Buscando ${pm}/${py}...`)
+          setReportMonth(pm); setReportYear(py)
+          // fetch that month directly
+          const mNum = Number(pm); const yNum = Number(py)
+          const mStart = new Date(yNum, mNum - 1, 1)
+          const mEnd = new Date(yNum, mNum, 0)
+          const fStart = new Date(yNum, mNum - 1, 0)
+          const fEnd = new Date(yNum, mNum, 1)
+          let p2=1,tp2=1; const all2: any[]=[]
+          while(p2<=tp2 && p2<=40){ const res2 = await workeraApi.getAttendance({ start: fStart.toISOString().slice(0,10), end: fEnd.toISOString().slice(0,10), page: p2 }); const d2 = Array.isArray(res2?.data)?res2.data:[]; all2.push(...d2); tp2=Number(res2?.totalPages||1); p2++; }
+          if(all2.length>0){
+            // regenerate with this month by recursion guard
+            await generateMonthlyReport(pm, py)
+            return
+          }
+        }
+        toast.info('No se encontraron marcaciones en los últimos meses. Cambia el mes/año manualmente.')
       } else {
-        toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones`)
+        toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones (${String(month).padStart(2,'0')}/${year})`)
       }
     } catch (err:any) {
       console.error(err)
