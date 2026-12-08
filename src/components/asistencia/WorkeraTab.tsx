@@ -114,7 +114,7 @@ export default function WorkeraTab() {
   const [employeesTotal, setEmployeesTotal] = useState(0)
   const [employeesSearch, setEmployeesSearch] = useState('')
   const [empSearch, setEmpSearch] = useState('')
-  const [empStatusFilter, setEmpStatusFilter] = useState('active')
+  const [empStatusFilter, setEmpStatusFilter] = useState('all')
   const empPage = employeesPage
   const setEmpPage = setEmployeesPage
   const empTotalPages = employeesTotalPages
@@ -867,14 +867,14 @@ export default function WorkeraTab() {
                     <TableRow><TableCell colSpan={6} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
                   ) : employees.length === 0 ? (
                     <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground text-sm">Sin empleados. Conecta con Workera y carga.</TableCell></TableRow>
-                  ) : employees.map((emp) => (
+                  ) : employees.filter((emp:any)=>{ if(empStatusFilter==='all') return true; const st=String(emp.employeeStatus||'').toUpperCase(); const isActive=st.startsWith('ACT'); return empStatusFilter==='active' ? isActive : !isActive; }).map((emp) => (
                     <TableRow key={emp.code} className="text-xs">
                       <TableCell className="font-mono">{emp.code}</TableCell>
                       <TableCell className="font-medium">{emp.name} {emp.lastName}</TableCell>
                       <TableCell>{emp.identification || '-'}</TableCell>
                       <TableCell>{emp.branchOfficeName || '-'}</TableCell>
                       <TableCell>{emp.positionName || emp.departmentName || '-'}</TableCell>
-                      <TableCell><Badge variant={emp.employeeStatus === 'ACTIVE' ? 'default' : 'secondary'} className="text-[10px]">{emp.employeeStatus === 'ACTIVE' ? 'Activo' : 'Inactivo'}</Badge></TableCell>
+                      <TableCell><Badge variant={String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'default' : 'secondary'} className="text-[10px]">{String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'Activo' : (emp.employeeStatus || 'Sin estado')}</Badge></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
