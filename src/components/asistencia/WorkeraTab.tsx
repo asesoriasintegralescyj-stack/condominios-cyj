@@ -274,11 +274,28 @@ export default function WorkeraTab() {
     }
   }, [dateFrom, dateTo, selectedEmployeeCode, selectedBranch])
 
-  // Auto-conectar si hay credenciales guardadas
+  // Auto-cargar credenciales desde servidor y conectar SIEMPRE
   useEffect(() => {
-    if (checkHasCredentials() && connection.status === 'idle') {
-      handleTestConnection()
-    }
+    (async () => {
+      try {
+        const local = getCredentials()
+        if (!local?.apiUser || !local?.apiKey) {
+          const r = await fetch('/api/workera/credentials')
+          if (r.ok) {
+            const d = await r.json()
+            if (d?.configured && d.apiUser && d.apiKey) {
+              setCredentials({ apiUser: d.apiUser, apiKey: d.apiKey })
+              setApiUserInput(d.apiUser)
+              setApiKeyInput(d.apiKey)
+              setHasCreds(true)
+            }
+          }
+        } else {
+          setHasCreds(true)
+        }
+      } catch {}
+      setTimeout(() => { handleTestConnection() }, 200)
+    })()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-load on connect
