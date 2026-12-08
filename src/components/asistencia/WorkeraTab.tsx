@@ -104,6 +104,7 @@ export default function WorkeraTab() {
   const [newWorkerName, setNewWorkerName] = useState('')
   const [newTurnoName, setNewTurnoName] = useState('Turno 1')
   const autoReportDone = useRef(false)
+  const generateMonthlyReportRef = useRef<() => Promise<void>>(async () => {})
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance'>('employees')
 
   // Employees
@@ -624,6 +625,8 @@ export default function WorkeraTab() {
     URL.revokeObjectURL(url)
   }
 
+
+  generateMonthlyReportRef.current = generateMonthlyReport
 
   // ============================================
   // Render
