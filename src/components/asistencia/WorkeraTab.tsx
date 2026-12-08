@@ -424,7 +424,18 @@ export default function WorkeraTab() {
           }
 
           if (isFreeDay) {
-            // mostrar libre solo si hubo marca o para resumen no molestar; lo omitimos para no llenar tabla
+            // si hay marcas en un día libre, igual las mostramos agrupadas
+            const windowStart = new Date(shiftStartAdj.getTime() - 2*60*60*1000)
+            const windowEnd = new Date(shiftStartAdj.getTime() + 20*60*60*1000)
+            const inWindow = marks.filter((m:any, idx:number) => !used.has(idx) && m._dt >= windowStart && m._dt <= windowEnd)
+            inWindow.forEach((m:any)=>{ const idx = marks.indexOf(m); if(idx>=0) used.add(idx) })
+            if (inWindow.length > 0) {
+              const sortedMarks = inWindow.slice().sort((a:any,b:any)=>a._dt.getTime()-b._dt.getTime())
+              const markTimes = sortedMarks.map((m:any)=> (m._dt as Date).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}))
+              const [m1,m2,m3,m4] = [markTimes[0]||'-',markTimes[1]||'-',markTimes[2]||'-',markTimes[3]||'-']
+              const last = sortedMarks[sortedMarks.length-1]._dt as Date
+              dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: shiftStartAdj.toLocaleDateString('es-CL'), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes:0, status:'green', label:'Marca en día libre', marks: sortedMarks.length, schedule: scheduleLabel })
+            }
             continue
           }
 
@@ -474,9 +485,19 @@ export default function WorkeraTab() {
         }
 
         const leftovers = marks.filter((_:any,idx:number)=>!used.has(idx)).filter((m:any)=> inMonth(m._dt))
+        const leftoverByDay = new Map<string, any[]>()
         for (const m of leftovers) {
           const dt = m._dt as Date
-          const t = dt.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}); dayRows.push({ day: dt.toISOString().slice(0,10), shiftLabel: dt.toLocaleDateString('es-CL'), entry: t, exit: '-', m1:t,m2:'-',m3:'-',m4:'-', allMarks:t, lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: 1, schedule: '-' })
+          const key = dt.toISOString().slice(0,10)
+          if(!leftoverByDay.has(key)) leftoverByDay.set(key, [])
+          leftoverByDay.get(key)!.push(m)
+        }
+        for (const [day, ms] of Array.from(leftoverByDay.entries()).sort((a,b)=>a[0].localeCompare(b[0]))) {
+          const sorted = ms.slice().sort((a:any,b:any)=>a._dt.getTime()-b._dt.getTime())
+          const markTimes = sorted.map((m:any)=> (m._dt as Date).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}))
+          const [m1,m2,m3,m4] = [markTimes[0]||'-',markTimes[1]||'-',markTimes[2]||'-',markTimes[3]||'-']
+          const last = sorted[sorted.length-1]._dt as Date
+          dayRows.push({ day, shiftLabel: new Date(day+'T00:00:00').toLocaleDateString('es-CL'), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: sorted.length, schedule: '-' })
         }
 
         const filtered = dayRows.filter(r => { const d = new Date(r.day + 'T00:00:00'); return inMonth(d) || r.label === 'Marca (fuera de turno configurado)' })
