@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Wifi, WifiOff, RefreshCw, Users, Clock, MapPin, Eye, EyeOff, Save, Camera, Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Loader2, X, Building2, User, AlertTriangle, Cloud, Globe, BarChart3, Calendar } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -103,6 +103,7 @@ export default function WorkeraTab() {
   const [activeTurnos, setActiveTurnos] = useState<Record<string,string>>(() => loadActiveTurnos())
   const [newWorkerName, setNewWorkerName] = useState('')
   const [newTurnoName, setNewTurnoName] = useState('Turno 1')
+  const autoReportDone = useRef(false)
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance'>('employees')
 
   // Employees
