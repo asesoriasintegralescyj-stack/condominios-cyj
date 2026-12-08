@@ -80,18 +80,29 @@ function pickTurnoForDate(sched: Record<string, Record<string,string>>, date: Da
   return { turnoKey: k, turnoMap: sched[k] || {} };
 }
 function normalizeName(v:string){ return v.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/s+/g,' ').trim(); }
-function findScheduleForWorker(name:string){ const n=normalizeName(name); let bestKey=''; let bestScore=0; for(const k of Object.keys(DEFAULT_SCHEDULES)){ const nk=normalizeName(k); const kt=nk.split(' ').filter(Boolean); const nt=n.split(' ').filter(Boolean); const score=kt.filter((t:string)=>nt.includes(t)).length; if(score>bestScore){ bestScore=score; bestKey=k; } } return bestScore>=2 ? { key: bestKey, sched: (DEFAULT_SCHEDULES as any)[bestKey] } : null; }
+function findScheduleForWorker(name:string, schedules: any){ const src = schedules || DEFAULT_SCHEDULES; const n=normalizeName(name); let bestKey=''; let bestScore=0; for(const k of Object.keys(src)){ const nk=normalizeName(k); const kt=nk.split(' ').filter(Boolean); const nt=n.split(' ').filter(Boolean); const score=kt.filter((t:string)=>nt.includes(t)).length; if(score>bestScore){ bestScore=score; bestKey=k; } } return bestScore>=2 ? { key: bestKey, sched: src[bestKey] } : null; }
 function parseScheduleRange(v:string){ if(!v) return null; const m=v.match(/(d{1,2}:d{2})s*as*(d{1,2}:d{2})/i); if(!m) return null; return {start:m[1], end:m[2]}; }
 
 // ============================================
 // WorkeraTab Component
 // ============================================
+
+const SCHEDULES_KEY = 'workera_schedules_v1'
+const ACTIVE_TURNO_KEY = 'workera_active_turno_v1'
+function loadSchedules(){ if(typeof window==='undefined') return DEFAULT_SCHEDULES as any; try { const raw = localStorage.getItem(SCHEDULES_KEY); if(raw){ const parsed = JSON.parse(raw); if(parsed && typeof parsed==='object') return { ...DEFAULT_SCHEDULES, ...parsed } } } catch {} return DEFAULT_SCHEDULES as any }
+function saveSchedules(data:any){ if(typeof window!=='undefined') localStorage.setItem(SCHEDULES_KEY, JSON.stringify(data)) }
+function loadActiveTurnos(){ if(typeof window==='undefined') return {} as any; try { return JSON.parse(localStorage.getItem(ACTIVE_TURNO_KEY)||'{}') || {} } catch { return {} as any } }
+function saveActiveTurnos(data:any){ if(typeof window!=='undefined') localStorage.setItem(ACTIVE_TURNO_KEY, JSON.stringify(data)) }
 export default function WorkeraTab() {
   const [connection, setConnection] = useState<ConnectionState>({ status: 'idle' })
   const [hasCreds, setHasCreds] = useState<boolean>(()=>{ try { const c = getCredentials(); return !!(c?.apiUser && c?.apiKey) } catch { return false } })
   const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(getConnectionMode())
   const currentMode = connectionMode
   const [mainTab, setMainTab] = useState<'dashboard'|'empleados'|'config'|'conexion'>('dashboard')
+  const [schedules, setSchedules] = useState<Record<string, Record<string, Record<string,string>>>>(() => loadSchedules() as any)
+  const [activeTurnos, setActiveTurnos] = useState<Record<string,string>>(() => loadActiveTurnos())
+  const [newWorkerName, setNewWorkerName] = useState('')
+  const [newTurnoName, setNewTurnoName] = useState('Turno 1')
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance'>('employees')
 
   // Employees
@@ -371,7 +382,7 @@ export default function WorkeraTab() {
         const marks = w.marks.slice().sort((a:any,b:any)=>a._dt.getTime()-b._dt.getTime())
         const used = new Set<number>()
         const dayRows: any[] = []
-        const schedMatch = findScheduleForWorker(w.name)
+        const schedMatch = findScheduleForWorker(w.name, schedules)
 
         let effectiveWindows: Date[] = []
         if (schedMatch && !cycleStartDate) {
@@ -406,7 +417,8 @@ export default function WorkeraTab() {
 
           if (schedMatch && !cycleStartDate) {
             const dayName = DAY_NAME_ES[shiftStart.getDay()]
-            const picked = pickTurnoForDate((schedMatch as any).sched, shiftStart, selectedTurno)
+            const workerActiveTurno = (activeTurnos as any)[(schedMatch as any)?.key || w.name] || selectedTurno
+            const picked = pickTurnoForDate((schedMatch as any).sched, shiftStart, workerActiveTurno)
             const turnoMap = picked.turnoMap as any
             const rangeRaw = (turnoMap as any)[dayName] || ''
             const turnoLabel = picked.turnoKey ? ` [${picked.turnoKey}]` : ''
@@ -836,41 +848,110 @@ export default function WorkeraTab() {
       {mainTab === 'config' && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Configuración de horarios y turnos</CardTitle>
-            <p className="text-xs text-muted-foreground">Horarios precargados desde Excel (Servicios Generales). Guardias usan turno 4x4 configurable en Workera/reporte.</p>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <CardTitle className="text-base">Configuración de horarios y turnos</CardTitle>
+                <p className="text-xs text-muted-foreground">Editable. Selecciona el turno activo por trabajador o deja Auto (semana alterna). Puedes crear trabajadores y turnos nuevos.</p>
+              </div>
+              <Button size="sm" variant="outline" onClick={()=>{ saveSchedules(schedules); saveActiveTurnos(activeTurnos); toast.success('Configuración guardada') }}>Guardar configuración</Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader><TableRow>
-                  <TableHead>Trabajador</TableHead><TableHead>Tipo</TableHead><TableHead>Turno/Horario</TableHead><TableHead>Detalle</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>
-                  {Object.entries(DEFAULT_SCHEDULES).flatMap(([name, turnos]: any) =>
-                    Object.entries(turnos).map(([turnoName, days]: any) => (
-                      <TableRow key={name+turnoName}>
-                        <TableCell className="font-medium">{name}</TableCell>
-                        <TableCell>{/guardia/i.test(name) ? 'Guardia' : 'Trabajador normal'}</TableCell>
-                        <TableCell><Badge variant="outline">{turnoName}</Badge></TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{Object.entries(days).map(([d,v]:any)=>`${d.slice(0,2)}: ${v}`).join(' | ')}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                  <TableRow><TableCell className="font-medium">Guardias Día A / Día B (Workera)</TableCell><TableCell>Guardia</TableCell><TableCell><Badge variant="outline">Día (4x4)</Badge></TableCell><TableCell className="text-xs text-muted-foreground">07:00 a 19:00 (12h) - ciclo 4x4, según inicio de ciclo</TableCell></TableRow>
-                  <TableRow><TableCell className="font-medium">Guardias Noche A / Noche B (Workera)</TableCell><TableCell>Guardia</TableCell><TableCell><Badge variant="outline">Noche (4x4)</Badge></TableCell><TableCell className="text-xs text-muted-foreground">19:00 a 07:00 (12h) - ciclo 4x4, según inicio de ciclo</TableCell></TableRow>
-                </TableBody>
-              </Table>
+            <div className="flex flex-wrap gap-2 items-end border rounded p-3 bg-slate-50">
+              <div>
+                <label className="text-xs text-muted-foreground mb-1 block">Nuevo trabajador</label>
+                <Input value={newWorkerName} onChange={e=>setNewWorkerName(e.target.value)} placeholder="Nombre trabajador" className="h-8 w-56" />
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground mb-1 block">Turno inicial</label>
+                <Select value={newTurnoName} onValueChange={setNewTurnoName}><SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="Turno 1">Turno 1</SelectItem><SelectItem value="Turno 2">Turno 2</SelectItem><SelectItem value="Normal">Normal</SelectItem><SelectItem value="Escolar">Escolar</SelectItem></SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" onClick={()=>{
+                const name = newWorkerName.trim(); if(!name) return toast.error('Ingresa nombre');
+                if((schedules as any)[name]) return toast.error('Ya existe');
+                const baseDays = {Lunes:'08:00 a 17:00',Martes:'08:00 a 17:00','Miércoles':'08:00 a 17:00',Jueves:'08:00 a 17:00',Viernes:'08:00 a 17:00','Sábado':'Libre'};
+                const next = { ...schedules, [name]: { [newTurnoName]: baseDays } } as any;
+                setSchedules(next); saveSchedules(next); setNewWorkerName(''); toast.success('Trabajador agregado');
+              }}>Agregar trabajador</Button>
+              <Button size="sm" variant="secondary" onClick={()=>{
+                // agregar trabajadores de Workera que no estén en horarios
+                const missing = employees.filter(emp=>{ const name = ((emp.name||'')+' '+(emp.lastName||'')).trim(); return name && !findScheduleForWorker(name, schedules); });
+                if(missing.length===0) return toast.info('No hay trabajadores nuevos de Workera para agregar');
+                const next:any = { ...schedules };
+                for(const emp of missing){ const name=((emp.name||'')+' '+(emp.lastName||'')).trim(); next[name] = { 'Turno 1': {Lunes:'08:00 a 17:00',Martes:'08:00 a 17:00','Miércoles':'08:00 a 17:00',Jueves:'08:00 a 17:00',Viernes:'08:00 a 17:00','Sábado':'Libre'} }; }
+                setSchedules(next); saveSchedules(next); toast.success(`Agregados ${missing.length} trabajadores desde Workera (revisa sus horarios)`);
+              }} disabled={connection.status!=='connected' || employees.length===0}>Agregar desde Workera</Button>
             </div>
+
+            <div className="space-y-3">
+              {Object.entries(schedules).map(([name, turnos]: any) => (
+                <div key={name} className="border rounded-lg p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-sm">{name}</span>
+                      <Badge variant="outline" className="text-[10px]">{/guardia/i.test(name) ? 'Guardia' : 'Trabajador normal'}</Badge>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="text-xs text-muted-foreground">Turno activo</label>
+                      <select className="h-8 border rounded px-2 text-xs" value={activeTurnos[name] || 'Auto'} onChange={e=>{ const next={...activeTurnos,[name]:e.target.value}; setActiveTurnos(next); saveActiveTurnos(next); }}>
+                        <option value="Auto">Auto (semana alterna)</option>
+                        {Object.keys(turnos||{}).map(t=> <option key={t} value={t}>{t}</option>)}
+                      </select>
+                      <Button size="sm" variant="outline" className="h-8 text-xs" onClick={()=>{
+                        const tname = prompt('Nombre del nuevo turno (ej: Turno 1, Turno 2, Normal, Noche A):','Turno 2'); if(!tname) return;
+                        const next:any = { ...schedules, [name]: { ...(turnos||{}), [tname]: {Lunes:'08:00 a 17:00',Martes:'08:00 a 17:00','Miércoles':'08:00 a 17:00',Jueves:'08:00 a 17:00',Viernes:'08:00 a 17:00','Sábado':'Libre'} } };
+                        setSchedules(next); saveSchedules(next);
+                      }}>+ Turno</Button>
+                      <Button size="sm" variant="ghost" className="h-8 text-xs text-red-600" onClick={()=>{
+                        if(!confirm('¿Eliminar trabajador de la configuración?')) return;
+                        const next:any = { ...schedules }; delete next[name]; setSchedules(next); saveSchedules(next);
+                        const at:any = { ...activeTurnos }; delete at[name]; setActiveTurnos(at); saveActiveTurnos(at);
+                      }}>Eliminar</Button>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {Object.entries(turnos||{}).map(([turnoName, days]: any) => (
+                      <div key={turnoName} className="border rounded p-2 bg-white">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-xs font-semibold">{turnoName}</span>
+                          <Button size="sm" variant="ghost" className="h-6 text-[11px] text-red-600" onClick={()=>{
+                            const next:any = { ...schedules, [name]: { ...(turnos||{}) } }; delete next[name][turnoName]; setSchedules(next); saveSchedules(next);
+                          }}>Quitar turno</Button>
+                        </div>
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+                          {['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'].map((day) => (
+                            <div key={day}>
+                              <label className="text-[10px] text-muted-foreground block mb-1">{day}</label>
+                              <Input className="h-7 text-[11px]" value={(days||{})[day] || ''} placeholder="08:00 a 17:00 / Libre"
+                                onChange={(e)=>{
+                                  const next:any = { ...schedules, [name]: { ...(turnos||{}), [turnoName]: { ...(days||{}), [day]: e.target.value } } };
+                                  setSchedules(next);
+                                }}
+                                onBlur={()=> saveSchedules(schedules)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <div className="p-3 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <p className="font-medium mb-1">Configuración de alternancia / ciclo</p>
-              <p>Auto (semana alterna): semana ISO impar = Turno 1, semana ISO par = Turno 2. Si tu calendario real es inverso, selecciona Turno 1 o Turno 2 manualmente en el reporte.</p>
-              <p className="mt-1">Guardias 4x4: configura “Inicio ciclo 4x4” en el reporte para calcular días trabajados/descanso e inasistencias correctamente.</p>
+              <p className="font-medium mb-1">Notas</p>
+              <p>Auto (semana alterna): semana ISO impar = Turno 1, semana ISO par = Turno 2. Si tu calendario real es inverso, fija el turno activo manualmente.</p>
+              <p className="mt-1">Guardias 4x4 (Día A/B 07:00-19:00, Noche A/B 19:00-07:00): configura también “Inicio ciclo 4x4” en Dashboard al generar reporte.</p>
+              <p className="mt-1">Para trabajadores nuevos en Workera: ve a “Empleados”, carga la lista y usa “Agregar desde Workera”.</p>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {mainTab === 'conexion' && (
+{mainTab === 'conexion' && (
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
