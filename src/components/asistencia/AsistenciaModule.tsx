@@ -375,7 +375,7 @@ export function AsistenciaModule() {
         <TabsList className="flex flex-wrap w-full gap-1">
           <TabsTrigger value="analisis" className="text-xs">
             <AlertTriangle className="w-3.5 h-3.5 mr-1" />
-            Análisis
+            Análisis (sincronizado)
           </TabsTrigger>
           <TabsTrigger value="resumen" className="text-xs">
             <Users className="w-3.5 h-3.5 mr-1" />
