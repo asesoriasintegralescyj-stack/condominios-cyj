@@ -874,7 +874,7 @@ export default function WorkeraTab() {
                       <TableCell>{emp.identification || '-'}</TableCell>
                       <TableCell>{emp.branchOfficeName || '-'}</TableCell>
                       <TableCell>{emp.positionName || emp.departmentName || '-'}</TableCell>
-                      <TableCell><Badge variant={String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'default' : 'secondary'} className="text-[10px]">{String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'Activo' : (emp.employeeStatus || 'Sin estado')}</Badge></TableCell>
+                      <TableCell><Badge variant={String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'default' : 'secondary'} className="text-[10px]">{String(emp.employeeStatus||'').toUpperCase().startsWith('ACT') ? 'Activo' : (String(emp.employeeStatus||'').toUpperCase().startsWith('FINIQ') ? 'Finiquitado' : (emp.employeeStatus || 'Sin estado'))}</Badge></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
