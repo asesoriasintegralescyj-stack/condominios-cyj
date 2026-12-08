@@ -309,11 +309,11 @@ export default function WorkeraTab() {
   }
 
 
-  const generateMonthlyReport = async () => {
+  const generateMonthlyReport = async (overrideMonth?: string, overrideYear?: string) => {
     setReportLoading(true)
     try {
-      const year = Number(reportYear)
-      const month = Number(reportMonth)
+      const year = Number(overrideYear || reportYear)
+      const month = Number(overrideMonth || reportMonth)
       const monthStart = new Date(year, month - 1, 1)
       const monthEnd = new Date(year, month, 0)
       const fetchStart = new Date(year, month - 1, 0)
@@ -526,7 +526,18 @@ export default function WorkeraTab() {
 
       rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
       setReportRows(rows)
-      toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones`)
+      if (rows.length === 0 && all.length === 0 && !overrideMonth && !overrideYear) {
+        // intentar mes anterior automáticamente
+        const prev = new Date(year, month - 2, 1)
+        const pm = String(prev.getMonth()+1).padStart(2,'0')
+        const py = String(prev.getFullYear())
+        setReportMonth(pm); setReportYear(py)
+        toast.info(`Sin marcaciones en ${String(month).padStart(2,'0')}/${year}. Cargando ${pm}/${py}...`)
+        await generateMonthlyReport(pm, py)
+        return
+      } else {
+        toast.success(`Reporte generado: ${rows.length} trabajadores, ${all.length} marcaciones`)
+      }
     } catch (err:any) {
       console.error(err)
       toast.error(`Error reporte mensual: ${err.message || err}`)
@@ -734,7 +745,7 @@ export default function WorkeraTab() {
                       {reportRows.map((r:any)=> (<SelectItem key={r.code || r.name} value={r.code || r.name}>{r.name}</SelectItem>))}
                     </SelectContent></Select>
                 </div>
-                <Button size="sm" onClick={generateMonthlyReport} disabled={reportLoading || connection.status !== 'connected'}>
+                <Button size="sm" onClick={() => generateMonthlyReport()} disabled={reportLoading || connection.status !== 'connected'}>
                   {reportLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <BarChart3 className="h-3 w-3" />}
                   <span className="ml-1">Generar reporte</span>
                 </Button>
