@@ -1,27 +1,14 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { Wifi, WifiOff, RefreshCw, Users, Clock, MapPin, Eye, EyeOff, Save, Camera, Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Loader2, X, Building2, User, AlertTriangle, Cloud, Globe, BarChart3, Calendar } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select'
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table'
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from '@/components/ui/collapsible'
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
-} from '@/components/ui/dialog'
-import {
-  Wifi, WifiOff, RefreshCw, Loader2, Search, Users, Clock,
-  MapPin, ChevronDown, ChevronRight, Eye, CalendarDays,
-  AlertTriangle, CheckCircle, Info, Database, Zap,
-} from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { toast } from 'sonner'
 import {
   workeraApi,
@@ -101,7 +88,10 @@ function parseScheduleRange(v:string){ if(!v) return null; const m=v.match(/(d{1
 // ============================================
 export default function WorkeraTab() {
   const [connection, setConnection] = useState<ConnectionState>({ status: 'idle' })
+  const [hasCreds, setHasCreds] = useState<boolean>(()=>{ try { const c = getCredentials(); return !!(c?.apiUser && c?.apiKey) } catch { return false } })
   const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(getConnectionMode())
+  const currentMode = connectionMode
+  const [mainTab, setMainTab] = useState<'dashboard'|'empleados'|'config'|'conexion'>('dashboard')
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance'>('employees')
 
   // Employees
@@ -110,6 +100,12 @@ export default function WorkeraTab() {
   const [employeesTotalPages, setEmployeesTotalPages] = useState(1)
   const [employeesTotal, setEmployeesTotal] = useState(0)
   const [employeesSearch, setEmployeesSearch] = useState('')
+  const [empSearch, setEmpSearch] = useState('')
+  const [empStatusFilter, setEmpStatusFilter] = useState('active')
+  const empPage = employeesPage
+  const setEmpPage = setEmployeesPage
+  const empTotalPages = employeesTotalPages
+  const empTotal = employeesTotal
   const [employeesLoading, setEmployeesLoading] = useState(false)
 
   // Branches
@@ -594,536 +590,337 @@ export default function WorkeraTab() {
     URL.revokeObjectURL(url)
   }
 
+
+  // ============================================
+  // Render
+  // ============================================
+  const flatDays = reportRows.flatMap((r:any)=> (r.days||[]).map((d:any)=> ({...d, worker:r.name, code:r.code})))
+  const totalAtrasos = flatDays.filter((d:any)=>d.status==='yellow').length
+  const totalAusencias = flatDays.filter((d:any)=>d.status==='red').length
+  const totalEnHorario = flatDays.filter((d:any)=>d.status==='green' && d.label==='En horario').length
+  const totalMarcaciones = flatDays.reduce((a:number,d:any)=>a + (Number(d.marks)||0), 0)
+  const filteredReportRows = (reportWorkerFilter==='all' ? reportRows : reportRows.filter((r:any)=> (r.code||r.name)===reportWorkerFilter))
+    .map((r:any) => {
+      const days = (r.days||[]).filter((d:any)=> reportStatusFilter==='all' ? true : reportStatusFilter==='atraso' ? d.status==='yellow' : reportStatusFilter==='ausencia' ? d.status==='red' : (d.status==='green' && d.label==='En horario'))
+      return { ...r, days }
+    })
+    .filter((r:any)=> reportStatusFilter==='all' ? true : r.days.length>0)
+
   return (
     <div className="space-y-4">
-      {/* Connection Status */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            {connection.status === 'connected' ? (
-              <Wifi className="h-4 w-4 text-green-500" />
-            ) : connection.status === 'error' ? (
-              <WifiOff className="h-4 w-4 text-red-500" />
-            ) : (
-              <Wifi className="h-4 w-4 text-gray-400" />
-            )}
-            Estado de Conexión Workera
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {/* Badges */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <Badge variant={
-              connection.status === 'connected' ? 'default' :
-              connection.status === 'error' ? 'destructive' : 'secondary'
-            }>
-              {connection.status === 'idle' && 'Sin probar'}
-              {connection.status === 'testing' && 'Probando...'}
-              {connection.status === 'connected' && 'Conectado'}
-              {connection.status === 'error' && 'Error'}
-            </Badge>
-            <Badge variant="outline" className="text-xs">
-              Modo: {connectionMode}
-            </Badge>
-            {connection.diag && (
-              <>
-                <Badge variant="outline" className="text-xs">
-                  Edge: {connection.diag.edgeLocation?.country || '?'} / {connection.diag.edgeLocation?.city || '?'}
-                </Badge>
-                <Badge variant={connection.diag.credentials === 'env_vars' ? 'default' : 'secondary'} className="text-xs">
-                  Creds: {connection.diag.credentials}
-                </Badge>
-              </>
-            )}
+      <div className="flex flex-wrap gap-2 border-b pb-2">
+        {[
+          { id: 'dashboard', label: 'Dashboard', icon: <BarChart3 className="h-4 w-4" /> },
+          { id: 'empleados', label: 'Empleados', icon: <Users className="h-4 w-4" /> },
+          { id: 'config', label: 'Configuración de horarios y turnos', icon: <Calendar className="h-4 w-4" /> },
+          { id: 'conexion', label: 'Estado de la conexión Workera', icon: <Wifi className="h-4 w-4" /> },
+        ].map(t => (
+          <button key={t.id} onClick={() => setMainTab(t.id as any)}
+            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm border ${mainTab===t.id ? 'bg-[#0f2044] text-white border-[#0f2044]' : 'bg-white text-[#0f2044] border-gray-200 hover:bg-slate-50'}`}>
+            {t.icon}{t.label}
+          </button>
+        ))}
+      </div>
+
+      {mainTab === 'dashboard' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {[
+              {label:'Trabajadores', value: reportRows.length, color:'text-[#0f2044]', key:'all' as const},
+              {label:'Atrasos', value: totalAtrasos, color:'text-amber-600', key:'atraso' as const},
+              {label:'Ausencias', value: totalAusencias, color:'text-red-600', key:'ausencia' as const},
+              {label:'En horario', value: totalEnHorario, color:'text-green-600', key:'en_horario' as const},
+              {label:'Marcaciones', value: totalMarcaciones, color:'text-blue-600', key:'marks' as const},
+            ].map((c:any)=> (
+              <button key={c.label} onClick={()=>{ if(c.key==='marks') return; setReportStatusFilter(reportStatusFilter===c.key?'all':c.key); if(c.key==='all') setReportWorkerFilter('all') }}
+                className={`text-left rounded-lg border p-3 transition hover:shadow-sm ${reportStatusFilter===c.key ? 'ring-2 ring-[#0f2044] bg-slate-50' : 'bg-white'}`}>
+                <div className={`text-2xl font-bold ${c.color}`}>{c.value}</div>
+                <div className="text-xs text-gray-500">{c.label}</div>
+              </button>
+            ))}
           </div>
+          <p className="text-[11px] text-muted-foreground">Resumen del mes seleccionado (fuente Workera). Haz clic en una tarjeta para filtrar.</p>
 
-          {/* Error */}
-          {connection.error && (
-            <div className="bg-red-50 border border-red-200 rounded-md p-3 text-sm text-red-700 flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{connection.error}</span>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={handleTestConnection} disabled={connection.status === 'testing'}>
-              {connection.status === 'testing' ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-              Probar Conexión
-            </Button>
-            <Button size="sm" variant="outline" onClick={loadServerCredentials}>
-              Cargar credenciales servidor
-            </Button>
-            <Select value={connectionMode} onValueChange={v => { handleModeChange(v as ConnectionMode) }}>
-              <SelectTrigger className="h-8 text-xs w-[260px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="proxy">Proxy (Vercel / recomendado)</SelectItem>
-                <SelectItem value="cloudflare">Cloudflare Worker</SelectItem>
-                <SelectItem value="direct">Directo navegador (puede fallar por CORS)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Recomendado: <b>Proxy</b>. Si hay geo-block, prueba <b>Cloudflare</b>. "Directo" solo funciona si Workera permite CORS desde el navegador.
-          </p>
-
-          {/* Credenciales */}
-          <Collapsible open={configOpen} onOpenChange={setConfigOpen}>
-            <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              {configOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              Configuración de credenciales Workera (API_USER / API_KEY)
-            </CollapsibleTrigger>
-            <CollapsibleContent className="mt-2 space-y-3">
-              <div className="bg-muted/50 rounded-lg p-3 space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  Ingresa las credenciales API de Workera (no el correo/contraseña de login web). Se guardan solo en este navegador.
-                </p>
-                <div className="space-y-2">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase">API_USER</label>
-                    <Input
-                      placeholder="Ej: administracion... o código API"
-                      value={apiUserInput}
-                      onChange={(e) => setApiUserInput(e.target.value)}
-                      className="h-8 text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase">API_KEY</label>
-                    <Input
-                      type="password"
-                      placeholder="Pega aquí la API Key de Workera"
-                      value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
-                      className="h-8 text-xs font-mono"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button size="sm" variant="outline" onClick={() => { setCredentials({ apiUser: apiUserInput.trim(), apiKey: apiKeyInput.trim() }); toast.success('Credenciales guardadas en este navegador'); }}>
-                    Guardar credenciales
-                  </Button>
-                  {checkHasCredentials() ? (
-                    <span className="flex items-center gap-1 text-emerald-600 text-xs"><CheckCircle className="h-3 w-3" /> Credenciales configuradas</span>
-                  ) : (
-                    <span className="flex items-center gap-1 text-orange-500 text-xs"><AlertTriangle className="h-3 w-3" /> Faltan credenciales</span>
-                  )}
-                </div>
-                <p className="text-[10px] text-muted-foreground">
-                  Importante: <b>API_USER</b> es el usuario API/correo de Workera (ej: administracionlagunanorte@gmail.com), <b>API_KEY</b> es la llave larga.
-                </p>
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        </CardContent>
-      </Card>
-
-      {/* Main content */}
-      {connection.status === 'connected' && (
-        <>
-          {/* Tab selector */}
-          <div className="flex gap-2">
-            <Button size="sm" variant={activeTab === 'employees' ? 'default' : 'outline'} onClick={() => setActiveTab('employees')}>
-              <Users className="h-3 w-3" /> Empleados
-            </Button>
-            <Button size="sm" variant={activeTab === 'attendance' ? 'default' : 'outline'} onClick={() => setActiveTab('attendance')}>
-              <Clock className="h-3 w-3" /> Asistencia
-            </Button>
-          </div>
-
-
-          {/* REPORTE MENSUAL */}
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Reporte mensual (atrasos / inasistencias)</CardTitle>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <CardTitle className="text-base">Reporte mensual (atrasos / inasistencias)</CardTitle>
+                  <p className="text-xs text-muted-foreground">Separado por trabajador y día. 4 marcaciones. Tolerancia 10 min.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>Exportar PDF</Button>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="flex flex-wrap gap-2 items-end">
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Mes</label>
-                  <Input type="number" min={1} max={12} value={reportMonth} onChange={e=>setReportMonth(e.target.value)} className="h-8 w-24" />
+              <div className="flex flex-wrap items-end gap-2">
+                <div><label className="text-xs text-muted-foreground mb-1 block">Mes</label>
+                  <Select value={reportMonth} onValueChange={setReportMonth}><SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+                    <SelectContent>{['01','02','03','04','05','06','07','08','09','10','11','12'].map(m=><SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Año</label>
-                  <Input type="number" min={2020} max={2100} value={reportYear} onChange={e=>setReportYear(e.target.value)} className="h-8 w-28" />
+                <div><label className="text-xs text-muted-foreground mb-1 block">Año</label>
+                  <Input type="number" value={reportYear} onChange={e=>setReportYear(e.target.value)} className="h-8 w-24" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Hora entrada esperada</label>
-                  <Input type="time" value={expectedEntryTime} onChange={e=>setExpectedEntryTime(e.target.value)} className="h-8 w-32" />
+                <div><label className="text-xs text-muted-foreground mb-1 block">Hora entrada ref.</label>
+                  <Input type="time" value={expectedEntryTime} onChange={e=>setExpectedEntryTime(e.target.value)} className="h-8 w-28" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Tolerancia atraso (min)</label>
-                  <Input type="number" min={0} max={120} value={toleranceMinutes} onChange={e=>setToleranceMinutes(Number(e.target.value||0))} className="h-8 w-28" />
+                <div><label className="text-xs text-muted-foreground mb-1 block">Tolerancia (min)</label>
+                  <Input type="number" min={0} max={120} value={toleranceMinutes} onChange={e=>setToleranceMinutes(Number(e.target.value||0))} className="h-8 w-24" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Horas turno</label>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Horas turno</label>
                   <Input type="number" min={1} max={24} value={shiftHours} onChange={e=>setShiftHours(Number(e.target.value||12))} className="h-8 w-20" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Ciclo trabajo (días)</label>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Ciclo trabajo</label>
                   <Input type="number" min={1} max={31} value={workDaysCycle} onChange={e=>setWorkDaysCycle(Number(e.target.value||4))} className="h-8 w-20" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Ciclo descanso (días)</label>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Ciclo descanso</label>
                   <Input type="number" min={0} max={31} value={restDaysCycle} onChange={e=>setRestDaysCycle(Number(e.target.value||4))} className="h-8 w-20" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Inicio ciclo 4x4</label>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Inicio ciclo 4x4</label>
                   <Input type="date" value={cycleStartDate} onChange={e=>setCycleStartDate(e.target.value)} className="h-8 w-36" />
                 </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Turno (Excel)</label>
-                  <Select value={selectedTurno} onValueChange={setSelectedTurno}>
-                    <SelectTrigger className="h-8 w-32"><SelectValue /></SelectTrigger>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Turno (horario)</label>
+                  <Select value={selectedTurno} onValueChange={setSelectedTurno}><SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="Auto">Auto (semana alterna)</SelectItem>
                       <SelectItem value="Turno 1">Turno 1</SelectItem>
                       <SelectItem value="Turno 2">Turno 2</SelectItem>
                       <SelectItem value="Normal">Normal</SelectItem>
                       <SelectItem value="Escolar">Escolar</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    </SelectContent></Select>
                 </div>
-                <Button size="sm" onClick={generateMonthlyReport} disabled={reportLoading}>
-                  {reportLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <CalendarDays className="h-3 w-3" />} Generar reporte
-                </Button>
-                <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>
-                  Exportar PDF
+                <div className="min-w-[220px]"><label className="text-xs text-muted-foreground mb-1 block">Trabajador</label>
+                  <Select value={reportWorkerFilter} onValueChange={setReportWorkerFilter}><SelectTrigger className="h-8"><SelectValue placeholder="Todos" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los trabajadores</SelectItem>
+                      {reportRows.map((r:any)=> (<SelectItem key={r.code || r.name} value={r.code || r.name}>{r.name}</SelectItem>))}
+                    </SelectContent></Select>
+                </div>
+                <Button size="sm" onClick={generateMonthlyReport} disabled={reportLoading || connection.status !== 'connected'}>
+                  {reportLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <BarChart3 className="h-3 w-3" />}
+                  <span className="ml-1">Generar reporte</span>
                 </Button>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Semáforo: <span className="text-green-700 font-medium">Verde</span> = en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> = atraso (supera tolerancia). <span className="text-red-700 font-medium">Rojo</span> = inasistencia. 
-                Horarios de Servicios Generales cargados automáticamente (Excel). Para guardias 4x4 no incluidos en el Excel, usa Hora entrada/Horas turno/Ciclo + Inicio ciclo.
-              </p>
-              {reportRows.length > 0 && (
-                <div className="rounded-md border overflow-auto max-h-[420px]">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="text-xs">Trabajador</TableHead>
-                        <TableHead className="text-xs">Código</TableHead>
-                        <TableHead className="text-xs">Días</TableHead>
-                        <TableHead className="text-xs">En horario</TableHead>
-                        <TableHead className="text-xs">Atrasos</TableHead>
-                        <TableHead className="text-xs">Min. atraso</TableHead>
-                        <TableHead className="text-xs">Inasistencias</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {reportRows.map((r:any) => (
-                        <TableRow key={r.code} className="text-xs">
-                          <TableCell className="font-medium">{r.name}</TableCell>
-                          <TableCell className="font-mono">{r.code}</TableCell>
-                          <TableCell>{r.totalDays}</TableCell>
-                          <TableCell className="text-green-700 font-semibold">{r.onTime}</TableCell>
-                          <TableCell className="text-amber-700 font-semibold">{r.late}</TableCell>
-                          <TableCell>{r.lateMinutesTotal}</TableCell>
-                          <TableCell className="text-red-700 font-semibold">{r.absent}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+              <p className="text-[11px] text-muted-foreground">Semáforo: <span className="text-green-700 font-medium">Verde</span> en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> atraso. <span className="text-red-700 font-medium">Rojo</span> inasistencia. Guardias 4x4: usa Hora entrada/Horas turno/Ciclo + Inicio ciclo. Los turnos Día A/B (07:00-19:00) y Noche A/B (19:00-07:00) se mantienen según Workera.</p>
+
+              {filteredReportRows.length > 0 ? (
+                <div className="space-y-4">
+                  {filteredReportRows.map((r:any) => (
+                    <div key={r.code} className="border rounded-lg">
+                      <div className="p-3 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <p className="font-medium text-sm">{r.name} <span className="text-xs text-muted-foreground">({r.code})</span></p>
+                          <p className="text-xs text-muted-foreground">Días: {r.totalDays} | En horario: {r.onTime} | Atrasos: {r.late} | Min. atraso: {r.lateMinutesTotal} | Inasistencias: {r.absent}</p>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader><TableRow>
+                            <TableHead className="text-xs">Día (turno)</TableHead>
+                            <TableHead className="text-xs">Horario</TableHead>
+                            <TableHead className="text-xs">Marca 1</TableHead>
+                            <TableHead className="text-xs">Marca 2</TableHead>
+                            <TableHead className="text-xs">Marca 3</TableHead>
+                            <TableHead className="text-xs">Marca 4</TableHead>
+                            <TableHead className="text-xs">Min. atraso</TableHead>
+                            <TableHead className="text-xs">Estado</TableHead>
+                          </TableRow></TableHeader>
+                          <TableBody>
+                            {(r.days||[]).map((d:any, idx:number) => (
+                              <TableRow key={r.code + '-' + d.day + '-' + idx} className="text-xs">
+                                <TableCell>{d.shiftLabel || d.day}</TableCell>
+                                <TableCell>{d.schedule || '-'}</TableCell>
+                                <TableCell className="font-mono">{d.m1 || d.entry || '-'}</TableCell>
+                                <TableCell className="font-mono">{d.m2 || '-'}</TableCell>
+                                <TableCell className="font-mono">{d.m3 || '-'}</TableCell>
+                                <TableCell className="font-mono">{d.m4 || d.exit || '-'}</TableCell>
+                                <TableCell>{d.lateMinutes || 0}</TableCell>
+                                <TableCell><span className={d.status==='green' ? 'text-green-700 font-semibold' : d.status==='yellow' ? 'text-amber-700 font-semibold' : 'text-red-700 font-semibold'}>● {d.label}</span></TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+                  ))}
                 </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Genera el reporte para ver el resumen del mes (se genera automático al conectar).</p>
               )}
             </CardContent>
           </Card>
-          {/* EMPLOYEES TAB */}
-          {activeTab === 'employees' && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center justify-between text-base">
-                  <span className="flex items-center gap-2">
-                    <Users className="h-4 w-4" />
-                    Empleados Workera
-                    <Badge variant="secondary" className="text-xs">{employeesTotal} total</Badge>
-                  </span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {/* Filters */}
-                <div className="flex flex-wrap gap-2 items-end">
-                  <div className="flex-1 min-w-[200px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Nombre / código ficha</label>
-                    <div className="flex gap-1">
-                      <Input
-                        placeholder="Ej: Chris Godoy"
-                        value={employeesSearch}
-                        onChange={e => setEmployeesSearch(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && loadEmployees(1)}
-                        className="h-8 text-sm"
-                      />
-                      <Button size="sm" variant="outline" onClick={() => loadEmployees(1)}>
-                        <Search className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="min-w-[180px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Sucursal</label>
-                    <Select value={selectedBranch} onValueChange={v => { setSelectedBranch(v); loadEmployees(1, v) }}>
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue placeholder="Todas" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">Todas</SelectItem>
-                        {branches.filter(b => b.status === 'ACTIVO').map(b => (
-                          <SelectItem key={b.code} value={b.code}>{b.name} ({b.code})</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+        </div>
+      )}
+
+      {mainTab === 'empleados' && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center justify-between text-base">
+              <span className="flex items-center gap-2"><Users className="h-4 w-4" />Empleados Workera (activos)</span>
+              <Button size="sm" variant="outline" onClick={() => loadEmployees(1)} disabled={employeesLoading || connection.status !== 'connected'}>
+                <RefreshCw className={`h-3 w-3 mr-1 ${employeesLoading ? 'animate-spin' : ''}`} /> Actualizar
+              </Button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex gap-2 flex-wrap">
+              <Input placeholder="Buscar por nombre o código..." value={employeesSearch} onChange={(e) => setEmployeesSearch(e.target.value)} className="max-w-xs h-8 text-sm" onKeyDown={(e) => e.key === 'Enter' && loadEmployees(1)} />
+              <Select value={empStatusFilter} onValueChange={(v) => { setEmpStatusFilter(v); setEmpPage(1) }}>
+                <SelectTrigger className="w-32 h-8 text-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Activos</SelectItem>
+                  <SelectItem value="inactive">Inactivos</SelectItem>
+                  <SelectItem value="all">Todos</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button size="sm" variant="secondary" onClick={() => loadEmployees(1)} disabled={employeesLoading}>Buscar</Button>
+            </div>
+            <div className="rounded-md border overflow-x-auto">
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead className="text-xs">Código</TableHead><TableHead className="text-xs">Nombre</TableHead><TableHead className="text-xs">Identificación</TableHead><TableHead className="text-xs">Sucursal</TableHead><TableHead className="text-xs">Cargo</TableHead><TableHead className="text-xs">Estado</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {employeesLoading ? (
+                    <TableRow><TableCell colSpan={6} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
+                  ) : employees.length === 0 ? (
+                    <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground text-sm">Sin empleados. Conecta con Workera y carga.</TableCell></TableRow>
+                  ) : employees.map((emp) => (
+                    <TableRow key={emp.code} className="text-xs">
+                      <TableCell className="font-mono">{emp.code}</TableCell>
+                      <TableCell className="font-medium">{emp.name} {emp.lastName}</TableCell>
+                      <TableCell>{emp.identification || '-'}</TableCell>
+                      <TableCell>{emp.branchOfficeName || '-'}</TableCell>
+                      <TableCell>{emp.positionName || emp.departmentName || '-'}</TableCell>
+                      <TableCell><Badge variant={emp.employeeStatus === 'ACTIVE' ? 'default' : 'secondary'} className="text-[10px]">{emp.employeeStatus === 'ACTIVE' ? 'Activo' : 'Inactivo'}</Badge></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            {empTotalPages > 1 && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Página {empPage} de {empTotalPages} ({empTotal} total)</span>
+                <div className="flex gap-1">
+                  <Button size="sm" variant="outline" disabled={empPage <= 1} onClick={() => loadEmployees(empPage - 1)} className="h-7 px-2"><ChevronLeft className="h-3 w-3" /></Button>
+                  <Button size="sm" variant="outline" disabled={empPage >= empTotalPages} onClick={() => loadEmployees(empPage + 1)} className="h-7 px-2"><ChevronRight className="h-3 w-3" /></Button>
                 </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-                {/* Table */}
-                {employeesLoading ? (
-                  <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                  </div>
-                ) : employees.length === 0 ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    <p className="text-sm">No se encontraron empleados</p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="rounded-md border overflow-auto max-h-[500px]">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="text-xs">Código</TableHead>
-                            <TableHead className="text-xs">Nombre</TableHead>
-                            <TableHead className="text-xs">RUT</TableHead>
-                            <TableHead className="text-xs">Sucursal</TableHead>
-                            <TableHead className="text-xs">Estado</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {employees.map((emp) => (
-                            <TableRow key={emp.code} className="text-sm cursor-pointer hover:bg-muted/50"
-                              onClick={() => {
-                                setSelectedEmployeeCode(emp.code)
-                                setActiveTab('attendance')
-                              }}>
-                              <TableCell className="font-mono text-xs">{emp.code}</TableCell>
-                              <TableCell>
-                                <div className="font-medium">{emp.name} {emp.lastName}</div>
-                                {emp.corporateMail && <div className="text-xs text-muted-foreground">{emp.corporateMail}</div>}
-                              </TableCell>
-                              <TableCell className="text-xs font-mono">{emp.identification}</TableCell>
-                              <TableCell className="text-xs">{emp.branchOfficeName}</TableCell>
-                              <TableCell>
-                                <Badge variant={emp.employeeStatus === 'ACTIVO' ? 'default' : 'secondary'} className="text-xs">
-                                  {emp.employeeStatus}
-                                </Badge>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                    {employeesTotalPages > 1 && (
-                      <div className="flex items-center justify-between text-xs">
-                        <span>Página {employeesPage} de {employeesTotalPages}</span>
-                        <div className="flex gap-1">
-                          <Button size="sm" variant="outline" disabled={employeesPage <= 1} onClick={() => loadEmployees(employeesPage - 1)}>Anterior</Button>
-                          <Button size="sm" variant="outline" disabled={employeesPage >= employeesTotalPages} onClick={() => loadEmployees(employeesPage + 1)}>Siguiente</Button>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          )}
+      {mainTab === 'config' && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Configuración de horarios y turnos</CardTitle>
+            <p className="text-xs text-muted-foreground">Horarios precargados desde Excel (Servicios Generales). Guardias usan turno 4x4 configurable en Workera/reporte.</p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader><TableRow>
+                  <TableHead>Trabajador</TableHead><TableHead>Tipo</TableHead><TableHead>Turno/Horario</TableHead><TableHead>Detalle</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>
+                  {Object.entries(DEFAULT_SCHEDULES).flatMap(([name, turnos]: any) =>
+                    Object.entries(turnos).map(([turnoName, days]: any) => (
+                      <TableRow key={name+turnoName}>
+                        <TableCell className="font-medium">{name}</TableCell>
+                        <TableCell>{/guardia/i.test(name) ? 'Guardia' : 'Trabajador normal'}</TableCell>
+                        <TableCell><Badge variant="outline">{turnoName}</Badge></TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{Object.entries(days).map(([d,v]:any)=>`${d.slice(0,2)}: ${v}`).join(' | ')}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                  <TableRow><TableCell className="font-medium">Guardias Día A / Día B (Workera)</TableCell><TableCell>Guardia</TableCell><TableCell><Badge variant="outline">Día (4x4)</Badge></TableCell><TableCell className="text-xs text-muted-foreground">07:00 a 19:00 (12h) - ciclo 4x4, según inicio de ciclo</TableCell></TableRow>
+                  <TableRow><TableCell className="font-medium">Guardias Noche A / Noche B (Workera)</TableCell><TableCell>Guardia</TableCell><TableCell><Badge variant="outline">Noche (4x4)</Badge></TableCell><TableCell className="text-xs text-muted-foreground">19:00 a 07:00 (12h) - ciclo 4x4, según inicio de ciclo</TableCell></TableRow>
+                </TableBody>
+              </Table>
+            </div>
+            <div className="p-3 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <p className="font-medium mb-1">Configuración de alternancia / ciclo</p>
+              <p>Auto (semana alterna): semana ISO impar = Turno 1, semana ISO par = Turno 2. Si tu calendario real es inverso, selecciona Turno 1 o Turno 2 manualmente en el reporte.</p>
+              <p className="mt-1">Guardias 4x4: configura “Inicio ciclo 4x4” en el reporte para calcular días trabajados/descanso e inasistencias correctamente.</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-          {/* ATTENDANCE TAB */}
-          {activeTab === 'attendance' && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center justify-between text-base">
-                  <span className="flex items-center gap-2">
-                    <Clock className="h-4 w-4" />
-                    Registros de Asistencia
-                    <Badge variant="secondary" className="text-xs">{attendanceTotal} registros</Badge>
-                  </span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {/* Filters */}
-                <div className="flex flex-wrap gap-2 items-end">
-                  <div className="min-w-[130px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Desde</label>
-                    <Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="h-8 text-sm" />
-                  </div>
-                  <div className="min-w-[130px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Hasta</label>
-                    <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-8 text-sm" />
-                  </div>
-                  <div className="flex-1 min-w-[180px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Nombre / código ficha</label>
-                    <Input placeholder="Nombre o código (vacío = todos)" value={selectedEmployeeCode} onChange={e => setSelectedEmployeeCode(e.target.value)} className="h-8 text-sm" />
-                  </div>
-                  <div className="min-w-[160px]">
-                    <label className="text-xs text-muted-foreground mb-1 block">Sucursal</label>
-                    <Select value={selectedBranch} onValueChange={(v) => { setSelectedBranch(v); /* recarga por efecto */ }}>
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue placeholder="Todas" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">Todas</SelectItem>
-                        {branches.filter(b => b.status === 'ACTIVO').map(b => (
-                          <SelectItem key={b.code} value={b.code}>{b.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+      {mainTab === 'conexion' && (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <CardTitle className="flex items-center gap-2 text-base"><Wifi className="h-4 w-4" />Estado de la conexión Workera</CardTitle>
+              <div className="flex items-center gap-2 flex-wrap">
+                {currentMode === 'cloudflare' && <Badge variant="outline" className="text-blue-600 border-blue-300"><Cloud className="h-3 w-3 mr-1" /> Cloudflare</Badge>}
+                {currentMode === 'direct' && <Badge variant="outline" className="text-purple-600 border-purple-300"><Globe className="h-3 w-3 mr-1" /> Directo</Badge>}
+                {currentMode === 'proxy' && <Badge variant="outline" className="text-gray-500 border-gray-300">Proxy</Badge>}
+                {connection.status === 'connected' && <Badge className="bg-green-100 text-green-700 border-green-200"><Wifi className="h-3 w-3 mr-1" /> Conectado</Badge>}
+                {connection.status === 'error' && <Badge variant="destructive"><WifiOff className="h-3 w-3 mr-1" /> Error</Badge>}
+                {connection.status === 'testing' && <Badge variant="secondary"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Probando...</Badge>}
+                {connection.status === 'idle' && <Badge variant="secondary"><WifiOff className="h-3 w-3 mr-1" /> Sin probar</Badge>}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {connection.status === 'error' && connection.error && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700"><p className="font-medium mb-1">Error de conexión:</p><p className="text-xs font-mono break-all">{connection.error}</p></div>
+            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button size="sm" onClick={handleTestConnection} disabled={connection.status === 'testing' || !hasCreds}>
+                {connection.status === 'testing' ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Wifi className="h-4 w-4 mr-2" />} Probar Conexión
+              </Button>
+              {connection.status === 'connected' && <span className="text-xs text-muted-foreground">Última prueba: {(connection as any).lastChecked || new Date().toLocaleString('es-CL')}</span>}
+            </div>
+            <div className="border-t pt-3 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium">Credenciales Workera API</p>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={async()=>{ try{ const r=await fetch('/api/workera/credentials'); if(r.ok){ const d=await r.json(); if(d.configured){ setApiUserInput(d.apiUser||''); setApiKeyInput(d.apiKey||''); setCredentials({ apiUser: d.apiUser||'', apiKey: d.apiKey||'' }); setHasCreds(true); toast.success('Credenciales cargadas del servidor') } else { toast.info('No hay credenciales en el servidor. Ingrésalas manualmente.') } } } catch { toast.error('Error al cargar credenciales') } }}>Cargar del servidor</Button>
+                  <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => setConfigOpen(!configOpen)}>{configOpen ? <EyeOff className="h-3 w-3 mr-1" /> : <Eye className="h-3 w-3 mr-1" />} {configOpen ? 'Ocultar' : 'Configurar'}</Button>
                 </div>
-
-                {/* Table */}
-                {attendanceLoading ? (
-                  <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+              {configOpen && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div><label className="text-xs text-muted-foreground mb-1 block">API_USER (email)</label><Input type="email" value={apiUserInput} onChange={(e)=>setApiUserInput(e.target.value)} placeholder="usuario@empresa.cl" className="h-8 text-sm" /></div>
+                    <div><label className="text-xs text-muted-foreground mb-1 block">API_KEY</label><Input type="password" value={apiKeyInput} onChange={(e)=>setApiKeyInput(e.target.value)} placeholder="Tu API Key de Workera" className="h-8 text-sm" /></div>
                   </div>
-                ) : attendance.length === 0 ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    <p className="text-sm">No hay registros para este período</p>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={()=>{ const u=apiUserInput.trim(); const k=apiKeyInput.trim(); if(!u||!k){toast.error('Ingresa API_USER y API_KEY');return;} setCredentials({apiUser:u,apiKey:k}); setHasCreds(true); toast.success('Credenciales guardadas') }}><Save className="h-3 w-3 mr-1" /> Guardar credenciales</Button>
+                    {hasCreds && <Badge variant="outline" className="text-green-600 border-green-300 text-[10px]">Credenciales configuradas</Badge>}
                   </div>
-                ) : (
-                  <>
-                    <div className="rounded-md border overflow-auto max-h-[500px]">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="text-xs">Fecha/Hora</TableHead>
-                            <TableHead className="text-xs">Empleado</TableHead>
-                            <TableHead className="text-xs">Tipo</TableHead>
-                            <TableHead className="text-xs">Estado</TableHead>
-                            <TableHead className="text-xs">Origen</TableHead>
-                            <TableHead className="text-xs"></TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {attendance.map((att, idx) => (
-                            <TableRow key={idx} className="text-sm">
-                              <TableCell className="text-xs font-mono whitespace-nowrap">
-                                {new Date(att.attendanceDate).toLocaleString('es-CL', {
-                                  day: '2-digit', month: '2-digit',
-                                  hour: '2-digit', minute: '2-digit',
-                                })}
-                              </TableCell>
-                              <TableCell>
-                                <div className="font-medium text-xs">{att.employee?.name} {att.employee?.lastName}</div>
-                                <div className="text-xs text-muted-foreground font-mono">Ficha: {att.employee?.code}</div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge variant="outline" className="text-xs">
-                                  {ATTENDANCE_TYPE_LABELS[att.attendanceType] || `Tipo ${att.attendanceType}`}
-                                </Badge>
-                              </TableCell>
-                              <TableCell>
-                                <Badge variant={att.attendanceStatus === 'ACTIVO' ? 'default' : 'secondary'} className="text-xs">
-                                  {att.attendanceStatus}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-xs">{att.originCode || att.origin}</TableCell>
-                              <TableCell>
-                                <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => setSelectedAttendance(att)}>
-                                  <Eye className="h-3 w-3" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                    {attendanceTotalPages > 1 && (
-                      <div className="flex items-center justify-between text-xs">
-                        <span>Página {attendancePage} de {attendanceTotalPages} ({attendanceTotal} total)</span>
-                        <div className="flex gap-1">
-                          <Button size="sm" variant="outline" disabled={attendancePage <= 1} onClick={() => loadAttendance(attendancePage - 1)}>Anterior</Button>
-                          <Button size="sm" variant="outline" disabled={attendancePage >= attendanceTotalPages} onClick={() => loadAttendance(attendancePage + 1)}>Siguiente</Button>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Attendance Detail Dialog */}
-          <Dialog open={!!selectedAttendance} onOpenChange={() => setSelectedAttendance(null)}>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle>Detalle de Marcación</DialogTitle>
-                <DialogDescription>Información completa del registro</DialogDescription>
-              </DialogHeader>
-              {selectedAttendance && (
-                <div className="space-y-3 text-sm">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-muted-foreground text-xs">Empleado</span>
-                      <p className="font-medium">{selectedAttendance.employee?.name} {selectedAttendance.employee?.lastName}</p>
-                      <p className="text-xs font-mono">Ficha: {selectedAttendance.employee?.code} | RUT: {selectedAttendance.employee?.identification}</p>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground text-xs">Fecha/Hora</span>
-                      <p className="font-medium font-mono">{new Date(selectedAttendance.attendanceDate).toLocaleString('es-CL')}</p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-muted-foreground text-xs">Tipo</span>
-                      <Badge variant="outline">{ATTENDANCE_TYPE_LABELS[selectedAttendance.attendanceType] || `Tipo ${selectedAttendance.attendanceType}`}</Badge>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground text-xs">Estado</span>
-                      <Badge variant={selectedAttendance.attendanceStatus === 'ACTIVO' ? 'default' : 'secondary'}>{selectedAttendance.attendanceStatus}</Badge>
-                    </div>
-                  </div>
-                  <div className="border-t pt-2 space-y-1.5">
-                    <div className="flex items-center gap-2 text-xs">
-                      <Info className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-muted-foreground">Origen:</span>
-                      <span>{selectedAttendance.origin} ({selectedAttendance.originCode})</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <Info className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-muted-foreground">Dispositivo:</span>
-                      <span>{selectedAttendance.deviceName || 'N/A'}</span>
-                    </div>
-                    {selectedAttendance.address && (
-                      <div className="flex items-center gap-2 text-xs">
-                        <MapPin className="h-3 w-3 text-muted-foreground" />
-                        <span className="text-muted-foreground">Dirección:</span>
-                        <span>{selectedAttendance.address}</span>
-                      </div>
-                    )}
-                    {selectedAttendance.isMobile && selectedAttendance.coordinatesMobile && (
-                      <div className="flex items-center gap-2 text-xs">
-                        <MapPin className="h-3 w-3 text-muted-foreground" />
-                        <span className="text-muted-foreground">GPS:</span>
-                        <span className="font-mono">{selectedAttendance.coordinatesMobile}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 text-xs">
-                      <Info className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-muted-foreground">Sucursal:</span>
-                      <span>{(selectedAttendance.employee as any)?.branchOffice || (selectedAttendance as any).branchOffice?.name || 'N/A'}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <Info className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-muted-foreground">Empresa:</span>
-                      <span>{(selectedAttendance.employee as any)?.companyName || 'N/A'}</span>
-                    </div>
-                  </div>
+                  <p className="text-[10px] text-muted-foreground">Se guardan localmente y se envían al proxy con cada consulta. Se guardan automáticamente al presionar “Probar Conexión”.</p>
                 </div>
               )}
-            </DialogContent>
-          </Dialog>
-        </>
+            </div>
+            {connection.status === 'connected' && (connection as any).data && (
+              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs text-green-700 font-mono whitespace-pre-wrap max-h-32 overflow-auto">{JSON.stringify((connection as any).data, null, 2).slice(0, 500)}</div>
+            )}
+          </CardContent>
+        </Card>
       )}
+
+      <Dialog open={!!selectedAttendance} onOpenChange={() => setSelectedAttendance(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle className="text-base">Detalle de Marcación</DialogTitle></DialogHeader>
+          {selectedAttendance && (
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <div><p className="text-xs text-muted-foreground">Empleado</p><p className="font-medium">{selectedAttendance.employee?.name} {selectedAttendance.employee?.lastName}</p></div>
+                <div><p className="text-xs text-muted-foreground">Código</p><p className="font-mono">{selectedAttendance.employee?.code}</p></div>
+                <div><p className="text-xs text-muted-foreground">Fecha/Hora</p><p>{new Date(selectedAttendance.attendanceDate).toLocaleString('es-CL')}</p></div>
+                <div><p className="text-xs text-muted-foreground">Tipo</p><Badge variant="outline">{ATTENDANCE_TYPE_LABELS[selectedAttendance.attendanceType] || selectedAttendance.attendanceType}</Badge></div>
+                {selectedAttendance.markedBy && <div><p className="text-xs text-muted-foreground">Método</p><p>{selectedAttendance.markedBy}</p></div>}
+                {selectedAttendance.message && <div className="col-span-2"><p className="text-xs text-muted-foreground">Mensaje</p><p>{selectedAttendance.message}</p></div>}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
