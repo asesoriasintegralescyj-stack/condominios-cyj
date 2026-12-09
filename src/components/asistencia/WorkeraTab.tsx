@@ -51,6 +51,7 @@ interface ConnectionState {
 const DEFAULT_SCHEDULES: Record<string, Record<string, Record<string,string>>> = {"Cesar Adasme":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 16:10","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"08:00 a 11:40"}},"Erik Arteaga":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Marie Dornei":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Jeantelus Fleurissaint":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Francisco Fuentes":{"Normal":{"Lunes":"09:00 a 18:30","Martes":"09:00 a 18:30","Miércoles":"09:00 a 18:30","Jueves":"09:00 a 18:30","Viernes":"08:00 a 16:30","Sábado":"Libre"},"Escolar":{"Lunes":"08:00 a 17:30","Martes":"08:00 a 17:30","Miércoles":"08:00 a 17:30","Jueves":"08:00 a 17:30","Viernes":"08:00 a 15:30","Sábado":"Libre"}},"Chris Godoy":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Pablo Toro":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 17:00","Sábado":"Libre"},"Turno 2":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 16:10","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}},"Alfredo Muñoz":{"Turno 1":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"07:00 a 15:00","Martes":"07:00 a 15:00","Miércoles":"07:00 a 15:00","Jueves":"07:00 a 15:00","Viernes":"07:00 a 15:00","Sábado":"13:00 a 21:00"}},"Luis Garcia":{"Turno 1":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"07:00 a 15:00"},"Turno 2":{"Lunes":"13:00 a 21:00","Martes":"13:00 a 21:00","Miércoles":"13:00 a 21:00","Jueves":"13:00 a 21:00","Viernes":"13:00 a 21:00","Sábado":"13:00 a 21:00"}},"Luis Torres":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 18:00","Viernes":"08:00 a 17:00","Sábado":"Libre"}},"Jose Venegas":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Carlos Zamorano":{"Turno 1":{"Lunes":"08:00 a 18:00","Martes":"08:00 a 18:00","Miércoles":"08:00 a 18:00","Jueves":"08:00 a 17:00","Viernes":"08:00 a 16:00","Sábado":"Libre"}},"Macario Manriquez":{"Turno 1":{"Lunes":"08:00 a 17:00","Martes":"08:00 a 17:00","Miércoles":"08:00 a 17:00","Jueves":"08:00 a 16:10","Viernes":"08:00 a 16:10","Sábado":"08:00 a 11:40"}}};
 
 const DAY_NAME_ES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+function formatDayLabel(d: Date){ try { return `${DAY_NAME_ES[d.getDay()]} ${d.toLocaleDateString('es-CL')}` } catch { return d.toLocaleDateString('es-CL') } }
 function getISOWeek(d: Date){
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   const dayNum = date.getUTCDay() || 7;
@@ -66,12 +67,12 @@ function pickTurnoForDate(sched: Record<string, Record<string,string>>, date: Da
   // if only one schedule (Normal/Escolar) use it
   if(keys.length === 1) return { turnoKey: keys[0], turnoMap: sched[keys[0]] };
   // prefer Normal/Escolar if present and no Turno 1/2 mix
-  const hasTurnos = keys.some(k=>/turnos*1/i.test(k)) && keys.some(k=>/turnos*2/i.test(k));
+  const hasTurnos = keys.some(k=>/turno\s*1/i.test(k)) && keys.some(k=>/turno\s*2/i.test(k));
   if(hasTurnos){
     const week = getISOWeek(date);
     const useTurno1 = week % 2 === 1; // odd weeks Turno 1, even Turno 2
-    const t1 = keys.find(k=>/turnos*1/i.test(k)) || keys[0];
-    const t2 = keys.find(k=>/turnos*2/i.test(k)) || keys[1] || keys[0];
+    const t1 = keys.find(k=>/turno\s*1/i.test(k)) || keys[0];
+    const t2 = keys.find(k=>/turno\s*2/i.test(k)) || keys[1] || keys[0];
     const turnoKey = useTurno1 ? t1 : t2;
     return { turnoKey, turnoMap: sched[turnoKey] || {} };
   }
@@ -79,9 +80,59 @@ function pickTurnoForDate(sched: Record<string, Record<string,string>>, date: Da
   const k = sched['Normal'] ? 'Normal' : keys[0];
   return { turnoKey: k, turnoMap: sched[k] || {} };
 }
-function normalizeName(v:string){ return v.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/s+/g,' ').trim(); }
-function findScheduleForWorker(name:string, schedules: any){ const src = schedules || DEFAULT_SCHEDULES; const n=normalizeName(name); let bestKey=''; let bestScore=0; for(const k of Object.keys(src)){ const nk=normalizeName(k); const kt=nk.split(' ').filter(Boolean); const nt=n.split(' ').filter(Boolean); const score=kt.filter((t:string)=>nt.includes(t)).length; if(score>bestScore){ bestScore=score; bestKey=k; } } return bestScore>=2 ? { key: bestKey, sched: src[bestKey] } : null; }
-function parseScheduleRange(v:string){ if(!v) return null; const m=v.match(/(d{1,2}:d{2})s*as*(d{1,2}:d{2})/i); if(!m) return null; return {start:m[1], end:m[2]}; }
+function normalizeName(v:string){
+  try { return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+  catch { return String(v||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+}
+function levSimilarity(a:string,b:string){
+  if(a===b) return 1;
+  const m=a.length,n=b.length;
+  if(!m||!n) return 0;
+  const dp:number[] = new Array(n+1);
+  for(let j=0;j<=n;j++) dp[j]=j;
+  for(let i=1;i<=m;i++){ let prev=dp[0]; dp[0]=i; for(let j=1;j<=n;j++){ const tmp=dp[j]; dp[j]=Math.min(dp[j]+1, dp[j-1]+1, prev + (a[i-1]===b[j-1]?0:1)); prev=tmp; } }
+  return 1 - dp[n]/Math.max(m,n);
+}
+function tokenMatches(a:string,b:string){
+  if(!a||!b) return false;
+  if(a===b) return true;
+  if(a.length>=3 && b.length>=3 && (a.startsWith(b)||b.startsWith(a))) return true;
+  return levSimilarity(a,b) >= 0.8;
+}
+function findScheduleForWorker(name:string, schedules:any){
+  const src = schedules || DEFAULT_SCHEDULES;
+  const nt = normalizeName(name).split(' ').filter((t:string)=>t.length>1);
+  let best:{key:string,sched:any}|null = null;
+  let bestScore = 0;
+  for(const k of Object.keys(src||{})){
+    const kt = normalizeName(k).split(' ').filter((t:string)=>t.length>1);
+    if(!kt.length) continue;
+    let matched = 0;
+    for(const t of kt){ if(nt.some((w:string)=>tokenMatches(w,t))) matched++; }
+    if(matched===0) continue;
+    const first = kt[0];
+    const last = kt[kt.length-1];
+    const firstMatch = nt.length>0 && tokenMatches(nt[0], first);
+    const lastExact = nt.includes(last);
+    const lastFuzzy = nt.some((w:string)=>tokenMatches(w,last));
+    let score = matched;
+    if(lastExact) score += 1; else if(lastFuzzy) score += 0.5;
+    const strong = matched >= 2 || (kt.length >= 2 && firstMatch && lastFuzzy);
+    if(strong && score > bestScore){ bestScore = score; best = { key: k, sched: src[k] }; }
+  }
+  return best;
+}
+function parseScheduleRange(v:string){
+  if(!v) return null;
+  const str = String(v).trim();
+  if(!str || /^libre$/i.test(str) || /descanso/i.test(str)) return null;
+  const m = str.match(/^(\d{1,2}):(\d{2})\s*(?:a|al|hasta|-|–|—|to)\s*(\d{1,2}):(\d{2})/i);
+  if(!m) return null;
+  const pad = (h:string,mn:string)=>String(Number(h)).padStart(2,'0')+':'+String(Number(mn)).padStart(2,'0');
+  return { start: pad(m[1],m[2]), end: pad(m[3],m[4]) };
+}
+
+
 
 // ============================================
 // WorkeraTab Component
@@ -318,6 +369,15 @@ export default function WorkeraTab() {
     }
   }, [connection.status, loadBranches, loadEmployees])
 
+  // Auto-generar reporte/dashboard al conectar (una sola vez)
+  useEffect(() => {
+    if (autoReportDone.current) return
+    if (connection.status === 'connected' && mainTab === 'dashboard' && reportRows.length === 0 && !reportLoading) {
+      autoReportDone.current = true
+      generateMonthlyReportRef.current()
+    }
+  }, [connection.status, mainTab, reportRows.length, reportLoading])
+
   // Reload attendance on filter change
   useEffect(() => {
     if (connection.status === 'connected' && activeTab === 'attendance') {
@@ -375,18 +435,21 @@ export default function WorkeraTab() {
         if (!isNaN(dt.getTime())) byWorker.get(code).marks.push({ ...rec, _dt: dt })
       }
 
-      // incluir trabajadores del horario Excel aunque no tengan marcaciones en el mes
-      for (const schedName of Object.keys(DEFAULT_SCHEDULES)) {
-        const n = normalizeName(schedName)
+      // incluir trabajadores del horario configurado aunque no tengan marcaciones en el mes
+      const activeEmployees = (employees || []).filter((e:any)=> String(e.employeeStatus||'').toUpperCase().startsWith('ACT'))
+      for (const schedName of Object.keys(schedules || {})) {
+        const schedObj = { [schedName]: (schedules as any)[schedName] }
         const exists = Array.from(byWorker.values()).some((w:any) => {
           const wn = normalizeName(w.name || '')
-          const kt = n.split(' ').filter(Boolean)
-          const wt = wn.split(' ').filter(Boolean)
-          return kt.filter((t:string)=>wt.includes(t)).length >= 2
+          return wn === normalizeName(schedName) || !!findScheduleForWorker(w.name || '', schedObj)
         })
-        if (!exists) {
-          byWorker.set('SCHED_' + n.replace(/s+/g,'_'), { code: '-', name: schedName, marks: [] })
+        if (exists) continue
+        // si ya se cargaron empleados de Workera, incluir solo horarios de trabajadores activos
+        if (activeEmployees.length > 0) {
+          const matchedActive = activeEmployees.some((e:any)=> !!findScheduleForWorker(`${e.name||''} ${e.lastName||''}`, schedObj))
+          if (!matchedActive) continue
         }
+        byWorker.set('SCHED_' + normalizeName(schedName).replace(/\s+/g,'_'), { code: '-', name: schedName, marks: [] })
       }
 
       const inMonth = (d: Date) => d.getFullYear()===year && (d.getMonth()+1)===month
@@ -443,7 +506,8 @@ export default function WorkeraTab() {
         for (const shiftStart of effectiveWindows) {
           let shiftStartAdj = shiftStart
           let shiftEndAdj = new Date(shiftStart.getTime() + shiftMs)
-          let scheduleLabel = `${expectedEntryTime} → ${String(shiftEndAdj.getHours()).padStart(2,'0')}:${String(shiftEndAdj.getMinutes()).padStart(2,'0')}`
+          const hasConfiguredSchedule = !!(cycleStartDate || schedMatch)
+          let scheduleLabel = hasConfiguredSchedule ? `${expectedEntryTime} → ${String(shiftEndAdj.getHours()).padStart(2,'0')}:${String(shiftEndAdj.getMinutes()).padStart(2,'0')}` : '-'
           let isFreeDay = false
 
           if (schedMatch && !cycleStartDate) {
@@ -477,7 +541,7 @@ export default function WorkeraTab() {
               const markTimes = sortedMarks.map((m:any)=> (m._dt as Date).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}))
               const [m1,m2,m3,m4] = [markTimes[0]||'-',markTimes[1]||'-',markTimes[2]||'-',markTimes[3]||'-']
               const last = sortedMarks[sortedMarks.length-1]._dt as Date
-              dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: shiftStartAdj.toLocaleDateString('es-CL'), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes:0, status:'green', label:'Marca en día libre', marks: sortedMarks.length, schedule: scheduleLabel })
+              dayRows.push({ day: shiftStartAdj.toISOString().slice(0,10), shiftLabel: formatDayLabel(shiftStartAdj), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes:0, status:'green', label:'Marca en día libre', marks: sortedMarks.length, schedule: scheduleLabel })
             }
             continue
           }
@@ -487,7 +551,7 @@ export default function WorkeraTab() {
           const inWindow = marks.filter((m:any, idx:number) => !used.has(idx) && m._dt >= windowStart && m._dt <= windowEnd)
           inWindow.forEach((m:any)=>{ const idx = marks.indexOf(m); if(idx>=0) used.add(idx) })
 
-          const shiftLabelDay = shiftStartAdj.toLocaleDateString('es-CL')
+          const shiftLabelDay = formatDayLabel(shiftStartAdj)
           if (inWindow.length === 0) {
             // si no hay ciclo y no hay horario excel, no inventar inasistencia
             if (!cycleStartDate && !schedMatch) continue
@@ -504,11 +568,12 @@ export default function WorkeraTab() {
           const m3 = markTimes[2] || '-'
           const m4 = markTimes[3] || '-'
           const diffMin = Math.round((first.getTime() - shiftStartAdj.getTime())/60000)
-          const lateMinutes = Math.max(0, diffMin)
+          let lateMinutes = Math.max(0, diffMin)
           let status: 'green'|'yellow'|'red' = 'green'
           let label = 'En horario'
           const hasAbsenceType = sortedMarks.some((m:any)=> Number(m.attendanceType)===3)
-          if (hasAbsenceType) { status='red'; label='Inasistencia' }
+          if (!hasConfiguredSchedule) { status='green'; label='Registrado (sin horario)'; lateMinutes=0 }
+          else if (hasAbsenceType) { status='red'; label='Inasistencia' }
           else if (diffMin > tol) { status='yellow'; label='Atraso' }
           else { status='green'; label='En horario' }
 
@@ -540,7 +605,7 @@ export default function WorkeraTab() {
           const markTimes = sorted.map((m:any)=> (m._dt as Date).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}))
           const [m1,m2,m3,m4] = [markTimes[0]||'-',markTimes[1]||'-',markTimes[2]||'-',markTimes[3]||'-']
           const last = sorted[sorted.length-1]._dt as Date
-          dayRows.push({ day, shiftLabel: new Date(day+'T00:00:00').toLocaleDateString('es-CL'), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: sorted.length, schedule: '-' })
+          dayRows.push({ day, shiftLabel: formatDayLabel(new Date(day+'T00:00:00')), entry: m1, exit: m4 !== '-' ? m4 : (markTimes.length>1 ? last.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'}) : '-'), m1,m2,m3,m4, allMarks: markTimes.join(' | '), lateMinutes: 0, status: 'green', label: 'Marca (fuera de turno configurado)', marks: sorted.length, schedule: '-' })
         }
 
         const filtered = dayRows.filter(r => { const d = new Date(r.day + 'T00:00:00'); return inMonth(d) || r.label === 'Marca (fuera de turno configurado)' })
@@ -555,7 +620,7 @@ export default function WorkeraTab() {
 
       rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
       setReportRows(rows)
-      if (rows.length === 0 && all.length === 0 && !overrideMonth && !overrideYear) {
+      if (all.length === 0 && !overrideMonth && !overrideYear) {
         // intentar meses anteriores automáticamente
         const candidates: Array<[string,string]> = []
         for (let i=1; i<=6; i++) {
@@ -732,7 +797,7 @@ export default function WorkeraTab() {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div>
                   <CardTitle className="text-base">Reporte mensual (atrasos / inasistencias)</CardTitle>
-                  <p className="text-xs text-muted-foreground">Separado por trabajador y día. 4 marcaciones. Tolerancia 10 min.</p>
+                  <p className="text-xs text-muted-foreground">Separado por trabajador y día. Usa el horario configurado (Turno 1/2, Normal/Escolar). 4 marcas reales. Tolerancia {toleranceMinutes} min.</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button size="sm" variant="outline" onClick={exportMonthlyReport} disabled={reportRows.length===0}>Exportar PDF</Button>
@@ -748,7 +813,7 @@ export default function WorkeraTab() {
                 <div><label className="text-xs text-muted-foreground mb-1 block">Año</label>
                   <Input type="number" value={reportYear} onChange={e=>setReportYear(e.target.value)} className="h-8 w-24" />
                 </div>
-                <div><label className="text-xs text-muted-foreground mb-1 block">Hora entrada ref.</label>
+                <div><label className="text-xs text-muted-foreground mb-1 block">Entrada ref. (solo sin horario)</label>
                   <Input type="time" value={expectedEntryTime} onChange={e=>setExpectedEntryTime(e.target.value)} className="h-8 w-28" />
                 </div>
                 <div><label className="text-xs text-muted-foreground mb-1 block">Tolerancia (min)</label>
@@ -788,7 +853,7 @@ export default function WorkeraTab() {
                   <span className="ml-1">Generar reporte</span>
                 </Button>
               </div>
-              <p className="text-[11px] text-muted-foreground">Semáforo: <span className="text-green-700 font-medium">Verde</span> en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> atraso. <span className="text-red-700 font-medium">Rojo</span> inasistencia. Guardias 4x4: usa Hora entrada/Horas turno/Ciclo + Inicio ciclo. Los turnos Día A/B (07:00-19:00) y Noche A/B (19:00-07:00) se mantienen según Workera.</p>
+              <p className="text-[11px] text-muted-foreground">Semáforo: <span className="text-green-700 font-medium">Verde</span> en horario (dentro de tolerancia). <span className="text-amber-700 font-medium">Amarillo</span> atraso. <span className="text-red-700 font-medium">Rojo</span> inasistencia. El horario y turno de cada trabajador se toman de <b>Configuración de horarios y turnos</b>; los días “Libre” no generan inasistencia. Para guardias 4x4 sin horario fijo, define Hora entrada/Horas turno/Ciclo + Inicio ciclo.</p>
 
               {filteredReportRows.length > 0 ? (
                 <div className="space-y-4">
