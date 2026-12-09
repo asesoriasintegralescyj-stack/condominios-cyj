@@ -45,16 +45,20 @@ export async function POST() {
 
     let created = 0
     let updated = 0
-    let skipped = 0
+    let markedInactive = 0
+    const activeRuts = new Set<string>()
+    const activeNames = new Set<string>()
+
     for (const emp of all) {
       const st = String(emp.employeeStatus || '').toUpperCase()
-      if (!st.startsWith('ACT')) { skipped++; continue } // solo activos
       const nombre = `${emp.name || ''} ${emp.lastName || ''}`.trim()
-      if (!nombre) { skipped++; continue }
-      const rut = String(emp.identification || emp.code || '').trim() || null
+      const rut = String(emp.identification || emp.code || '').trim() || ''
+      if (!nombre) continue
       const cargo = emp.positionName || emp.departmentName || null
       const email = emp.corporateMail || emp.email || null
-      const estado = 'Activo'
+      const isActive = st.startsWith('ACT')
+      const estado = isActive ? 'Activo' : 'Inactivo'
+      if (isActive) { if (rut) activeRuts.add(rut); activeNames.add(nombre.toLowerCase()) }
 
       const existing = rut
         ? await db.personal.findFirst({ where: { rut } })
@@ -63,30 +67,28 @@ export async function POST() {
       if (existing) {
         await db.personal.update({
           where: { id: existing.id },
-          data: {
-            nombre,
-            rut: rut || existing.rut,
-            cargo: cargo || existing.cargo,
-            email: email || existing.email,
-            estado,
-          },
+          data: { nombre, rut: rut || existing.rut, cargo: cargo || existing.cargo, email: email || existing.email, estado },
         })
         updated++
       } else {
-        await db.personal.create({
-          data: {
-            nombre,
-            rut,
-            cargo,
-            email,
-            estado,
-          } as any,
-        })
+        await db.personal.create({ data: { nombre, rut: rut || null, cargo, email, estado } as any })
         created++
       }
     }
 
-    return NextResponse.json({ ok: true, message: `Sincronización Workera: ${created} creados, ${updated} actualizados, ${skipped} omitidos (no activos/sin nombre).`, created, updated, skipped, total: all.length })
+    // No eliminar: marcar como Inactivo a quienes no vienen activos en Workera (solo si tienen rut/nombre matchable)
+    const existingAll = await db.personal.findMany()
+    for (const p of existingAll) {
+      const rut = String(p.rut || '').trim()
+      const nameKey = String(p.nombre || '').trim().toLowerCase()
+      const isActiveInWorkera = (rut && activeRuts.has(rut)) || (nameKey && activeNames.has(nameKey))
+      if (!isActiveInWorkera && p.estado !== 'Inactivo') {
+        await db.personal.update({ where: { id: p.id }, data: { estado: 'Inactivo' } })
+        markedInactive++
+      }
+    }
+
+    return NextResponse.json({ ok: true, message: `Sincronización Workera: ${created} creados, ${updated} actualizados, ${markedInactive} marcados como inactivos (no eliminados). Total Workera: ${all.length}`, created, updated, markedInactive, total: all.length })
   } catch (error: any) {
     console.error('Error sync personal workera:', error)
     return NextResponse.json({ error: error.message || 'Error al sincronizar personal' }, { status: 500 })
