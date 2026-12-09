@@ -155,7 +155,7 @@ export default function WorkeraTab() {
   const [newWorkerName, setNewWorkerName] = useState('')
   const [newTurnoName, setNewTurnoName] = useState('Turno 1')
   const autoReportDone = useRef(false)
-  const generateMonthlyReportRef = useRef<() => Promise<void>>(async () => {})
+  const generateMonthlyReportRef = useRef<(m?:string,y?:string,opts?:{auto?:boolean}) => Promise<void>>(async () => {})
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance'>('employees')
 
   // Employees
@@ -374,7 +374,7 @@ export default function WorkeraTab() {
     if (autoReportDone.current) return
     if (connection.status === 'connected' && mainTab === 'dashboard' && reportRows.length === 0 && !reportLoading) {
       autoReportDone.current = true
-      generateMonthlyReportRef.current()
+      generateMonthlyReportRef.current(undefined, undefined, { auto: true })
     }
   }, [connection.status, mainTab, reportRows.length, reportLoading])
 
@@ -398,7 +398,7 @@ export default function WorkeraTab() {
   }
 
 
-  const generateMonthlyReport = async (overrideMonth?: string, overrideYear?: string) => {
+  const generateMonthlyReport = async (overrideMonth?: string, overrideYear?: string, opts?: { auto?: boolean }) => {
     setReportLoading(true)
     try {
       const year = Number(overrideYear || reportYear)
@@ -620,8 +620,9 @@ export default function WorkeraTab() {
 
       rows.sort((a,b)=>a.name.localeCompare(b.name,'es'))
       setReportRows(rows)
-      if (all.length === 0 && !overrideMonth && !overrideYear) {
-        // intentar meses anteriores automáticamente
+      const shouldFallback = !!opts?.auto && all.length === 0 && !overrideMonth && !overrideYear
+      if (shouldFallback) {
+        // intentar meses anteriores automáticamente (solo en carga automática)
         const candidates: Array<[string,string]> = []
         for (let i=1; i<=6; i++) {
           const prev = new Date(year, month - 1 - i, 1)
@@ -635,7 +636,7 @@ export default function WorkeraTab() {
           const fEnd = new Date(yNum, mNum, 1)
           let p2=1,tp2=1; const all2: any[]=[]
           while(p2<=tp2 && p2<=10){ const res2 = await workeraApi.getAttendance({ start: fStart.toISOString().slice(0,10), end: fEnd.toISOString().slice(0,10), page: p2 }); const d2 = Array.isArray(res2?.data)?res2.data:[]; all2.push(...d2); tp2=Number(res2?.totalPages||1); p2++; }
-          if(all2.length>0){ await generateMonthlyReport(pm, py); return }
+          if(all2.length>0){ await generateMonthlyReport(pm, py, { auto: true }); return }
         }
         toast.info('No se encontraron marcaciones en los últimos meses. Cambia el mes/año manualmente.')
       } else {
