@@ -221,15 +221,28 @@ export default function WorkeraTab() {
     setEmployeesLoading(true)
     try {
       const branch = (branchOverride ?? selectedBranch)
-      const result = await workeraApi.getEmployees({
-        page,
-        employees: employeesSearch || undefined,
-        branchOffice: branch && branch !== 'all' ? branch : undefined,
-      })
-      setEmployees(result.data || [])
-      setEmployeesPage(result.page)
-      setEmployeesTotalPages(result.totalPages)
-      setEmployeesTotal(result.totalResult)
+      const base = { employees: employeesSearch || undefined, branchOffice: branch && branch !== 'all' ? branch : undefined }
+      if (page === -1) {
+        let p = 1; let totalPages = 1; const all: WorkeraEmployee[] = []
+        while (p <= totalPages && p <= 80) {
+          const result = await workeraApi.getEmployees({ ...base, page: p })
+          const data = Array.isArray(result?.data) ? result.data : []
+          all.push(...data)
+          totalPages = Number(result?.totalPages || 1)
+          p++
+        }
+        const uniq = Array.from(new Map(all.map(e => [String((e as any).code || (e as any).identification || (e.name||'')+' '+(e.lastName||'')), e])).values())
+        setEmployees(uniq as any)
+        setEmployeesPage(1)
+        setEmployeesTotalPages(1)
+        setEmployeesTotal(uniq.length)
+      } else {
+        const result = await workeraApi.getEmployees({ ...base, page })
+        setEmployees(result.data || [])
+        setEmployeesPage(result.page)
+        setEmployeesTotalPages(result.totalPages)
+        setEmployeesTotal(result.totalResult)
+      }
     } catch (err: any) {
       toast.error(`Error empleados: ${err.message}`)
     } finally {
@@ -237,7 +250,6 @@ export default function WorkeraTab() {
     }
   }, [employeesSearch, selectedBranch])
 
-  // Load branches
   const loadBranches = useCallback(async () => {
     setBranchesLoading(true)
     try {
@@ -302,7 +314,7 @@ export default function WorkeraTab() {
   useEffect(() => {
     if (connection.status === 'connected') {
       loadBranches()
-      loadEmployees(1)
+      loadEmployees(-1)
     }
   }, [connection.status, loadBranches, loadEmployees])
 
@@ -839,7 +851,7 @@ export default function WorkeraTab() {
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center justify-between text-base">
               <span className="flex items-center gap-2"><Users className="h-4 w-4" />Empleados Workera (activos)</span>
-              <Button size="sm" variant="outline" onClick={() => loadEmployees(1)} disabled={employeesLoading || connection.status !== 'connected'}>
+              <Button size="sm" variant="outline" onClick={() => loadEmployees(-1)} disabled={employeesLoading || connection.status !== 'connected'}>
                 <RefreshCw className={`h-3 w-3 mr-1 ${employeesLoading ? 'animate-spin' : ''}`} /> Actualizar
               </Button>
             </CardTitle>
@@ -855,7 +867,7 @@ export default function WorkeraTab() {
                   <SelectItem value="all">Todos</SelectItem>
                 </SelectContent>
               </Select>
-              <Button size="sm" variant="secondary" onClick={() => loadEmployees(1)} disabled={employeesLoading}>Buscar</Button>
+              <Button size="sm" variant="secondary" onClick={() => loadEmployees(-1)} disabled={employeesLoading}>Buscar</Button>
             </div>
             <div className="rounded-md border overflow-x-auto">
               <Table>
