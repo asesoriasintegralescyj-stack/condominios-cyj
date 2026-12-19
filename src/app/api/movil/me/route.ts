@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { getMovilProfileFromRequest } from '@/lib/movil-auth'
 
 export const dynamic = 'force-dynamic'

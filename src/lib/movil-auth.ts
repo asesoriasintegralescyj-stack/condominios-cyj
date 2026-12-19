@@ -1,4 +1,4 @@
-﻿import { createHmac, timingSafeEqual } from 'crypto'
+import { createHmac, timingSafeEqual } from 'crypto'
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 
