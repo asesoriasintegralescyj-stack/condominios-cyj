@@ -1,0 +1,63 @@
+﻿import { NextRequest, NextResponse } from 'next/server'
+import { db } from '@/lib/db'
+import { createMovilToken } from '@/lib/movil-auth'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 30
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json().catch(() => ({}))
+    const rawCode = String(body?.code ?? body?.accessCode ?? '').trim()
+    const password = typeof body?.password === 'string' ? body.password : ''
+
+    if (!rawCode) {
+      return NextResponse.json({ error: 'Código requerido' }, { status: 400 })
+    }
+
+    // Match case-insensitively (UI may send upper/lower)
+    const profiles = await db.movilProfile.findMany({
+      select: {
+        id: true, name: true, accessCode: true, password: true, color: true, icon: true,
+        workAreaIds: true, permissions: true, personalId: true, userId: true,
+      }
+    })
+    const codeNorm = rawCode.toUpperCase()
+    const profile = profiles.find(p => String(p.accessCode || '').trim().toUpperCase() === codeNorm)
+
+    if (!profile) {
+      return NextResponse.json({ error: 'Código no válido' }, { status: 401 })
+    }
+
+    const storedPassword = String(profile.password || '')
+    if (storedPassword) {
+      // Profile has a password set: require it
+      if (!password) {
+        return NextResponse.json({ error: 'Contraseña requerida', needsPassword: true }, { status: 401 })
+      }
+      if (password !== storedPassword) {
+        return NextResponse.json({ error: 'Contraseña incorrecta', needsPassword: true }, { status: 401 })
+      }
+    }
+
+    const { token, expira } = createMovilToken(profile.id)
+
+    return NextResponse.json({
+      token,
+      expira,
+      perfil: {
+        id: profile.id,
+        name: profile.name,
+        accessCode: profile.accessCode,
+        color: profile.color,
+        icon: profile.icon,
+        workAreaIds: profile.workAreaIds,
+        permissions: profile.permissions,
+        personalId: profile.personalId,
+      }
+    })
+  } catch (error: any) {
+    console.error('[movil/login] error:', error)
+    return NextResponse.json({ error: 'Error interno del servidor' }, { status: 500 })
+  }
+}

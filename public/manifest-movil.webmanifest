@@ -1,0 +1,25 @@
+{
+  "name": "OT Móvil - Condominios CyJ",
+  "short_name": "OT Móvil",
+  "description": "Registro móvil de órdenes de trabajo con fotos antes y después, sincronizado con el sistema web.",
+  "start_url": "/movil",
+  "scope": "/movil",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "es-CL",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

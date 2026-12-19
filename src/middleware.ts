@@ -55,6 +55,8 @@ const RATE_LIMITS: Array<{
   { pattern: /^\/api\/auth\/cambiar-password/, limit: 10, windowMs: 900_000, name: 'cambiar' },
   // Verify PIN code: 10 per 5 min
   { pattern: /^\/api\/profiles\/verify-code/, limit: 10, windowMs: 300_000, name: 'verify-code' },
+  // Mobile login (code): 10 per 5 min
+  { pattern: /^\/api\/movil\/login/, limit: 10, windowMs: 300_000, name: 'movil-login' },
   // Patentes OCR: 10 per min
   { pattern: /^\/api\/patentes\/ocr/, limit: 10, windowMs: 60_000, name: 'ocr' },
   // QR rondas generate: 10 per min
