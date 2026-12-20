@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import QrScanPanel from './QrScanPanel'
 
 type Perfil = {
   id: string
@@ -123,6 +124,8 @@ export default function MovilOTPage() {
   const [loadingOts, setLoadingOts] = useState(false)
   const [filtroEstado, setFiltroEstado] = useState('all')
   const [busqueda, setBusqueda] = useState('')
+  const [modo, setModo] = useState<'ot' | 'qr'>('ot')
+  const [ingreso, setIngreso] = useState<{ at: string; nombre: string; codigo: string } | null>(null)
 
   // detail
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -230,6 +233,7 @@ export default function MovilOTPage() {
       })
       setSession(data.token, data.perfil)
       setPerfil(data.perfil)
+      setIngreso(data.ingreso || null)
       setCode(''); setPassword(''); setNeedsPassword(false)
     } catch (err: any) {
       const msg = err.message || 'No se pudo ingresar'
@@ -241,7 +245,7 @@ export default function MovilOTPage() {
   }
 
   const logout = () => {
-    clearSession(); setPerfil(null); setOts([]); setDetail(null); setSelectedId(null)
+    clearSession(); setPerfil(null); setOts([]); setDetail(null); setSelectedId(null); setModo('ot'); setIngreso(null)
   }
 
   const addPhotos = async (files: FileList | null, which: 'antes' | 'despues') => {
@@ -371,8 +375,8 @@ export default function MovilOTPage() {
         <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-6">
           <div className="text-center mb-6">
             <div className="mx-auto w-14 h-14 rounded-2xl bg-teal-700 text-white flex items-center justify-center text-2xl font-bold mb-3">OT</div>
-            <h1 className="text-xl font-bold text-slate-900">OT Móvil</h1>
-            <p className="text-sm text-slate-500 mt-1">Condominios CyJ · Registro de trabajos</p>
+            <h1 className="text-xl font-bold text-slate-900">CyJ Móvil</h1>
+            <p className="text-sm text-slate-500 mt-1">Condominios CyJ · OT y Rondas QR</p>
           </div>
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
@@ -401,7 +405,7 @@ export default function MovilOTPage() {
               {loginLoading ? 'Ingresando...' : 'Ingresar'}
             </button>
           </form>
-          <p className="text-xs text-slate-400 mt-5 text-center">Usa tu código personal. Las fotos y cambios se sincronizan con el sistema web.</p>
+          <p className="text-xs text-slate-400 mt-5 text-center">Usa tu código personal. Tus OT, fotos y lecturas de QR quedan registradas a tu nombre y código.</p>
         </div>
       </div>
     )
@@ -696,62 +700,107 @@ export default function MovilOTPage() {
           <div className="text-right">
             <div className="text-xs opacity-80">Sesión</div>
             <div className="text-sm font-medium truncate max-w-[140px]">{perfil.name}</div>
+            {perfil.accessCode && (
+              <div className="text-[11px] opacity-90 font-mono">Código {perfil.accessCode}</div>
+            )}
           </div>
         </div>
-        <div className="mt-3 flex gap-2">
-          <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar OT, título, ubicación..."
-            className="flex-1 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400" />
-          <button onClick={loadOts} className="px-3 py-2 rounded-xl bg-teal-800 text-sm font-medium">Buscar</button>
+
+        {/* Navegación OT / Rondas QR */}
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-teal-800/70 p-1">
+          <button
+            onClick={() => setModo('ot')}
+            className={`py-2 rounded-lg text-sm font-semibold ${modo === 'ot' ? 'bg-white text-teal-800' : 'text-white/90'}`}
+          >
+            Órdenes de Trabajo
+          </button>
+          <button
+            onClick={() => setModo('qr')}
+            className={`py-2 rounded-lg text-sm font-semibold ${modo === 'qr' ? 'bg-white text-teal-800' : 'text-white/90'}`}
+          >
+            Escanear QR
+          </button>
         </div>
-        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-          {[
-            ['all', 'Todas'],
-            ['Pendiente', 'Pendientes'],
-            ['En Progreso', 'En progreso'],
-            ['Completado', 'Completadas'],
-          ].map(([v, label]) => (
-            <button key={v} onClick={() => setFiltroEstado(v)} className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${filtroEstado === v ? 'bg-white text-teal-800' : 'bg-teal-800/60 text-white'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+
+        {modo === 'ot' && (
+          <>
+            <div className="mt-3 flex gap-2">
+              <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar OT, título, ubicación..."
+                className="flex-1 rounded-xl px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400" />
+              <button onClick={loadOts} className="px-3 py-2 rounded-xl bg-teal-800 text-sm font-medium">Buscar</button>
+            </div>
+            <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+              {[
+                ['all', 'Todas'],
+                ['Pendiente', 'Pendientes'],
+                ['En Progreso', 'En progreso'],
+                ['Completado', 'Completadas'],
+              ].map(([v, label]) => (
+                <button key={v} onClick={() => setFiltroEstado(v)} className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${filtroEstado === v ? 'bg-white text-teal-800' : 'bg-teal-800/60 text-white'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="p-3 max-w-2xl mx-auto space-y-3 pb-20">
         <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-          <span>{loadingOts ? 'Cargando...' : `${visibleOts.length} OT(s)`}</span>
+          <span>
+            {modo === 'qr'
+              ? 'Rondas QR · registra puntos de control con tu código'
+              : (loadingOts ? 'Cargando...' : `${visibleOts.length} OT(s)`)}
+          </span>
           <button onClick={logout} className="text-red-600 font-medium">Cerrar sesión</button>
         </div>
 
-        {!loadingOts && visibleOts.length === 0 && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-slate-500">
-            No hay órdenes de trabajo para mostrar.
-          </div>
-        )}
-
-        {visibleOts.map(ot => (
-          <button key={ot.id} onClick={() => openOt(ot.id)} className="w-full text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm active:scale-[0.99]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs text-slate-500 font-medium">{ot.otNum}</div>
-                <div className="font-semibold text-slate-900 leading-snug">{ot.titulo}</div>
+        {modo === 'qr' ? (
+          <>
+            {ingreso && (
+              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-3 py-2 text-xs">
+                Ingreso registrado: <span className="font-semibold">{ingreso.nombre}</span> · Código <span className="font-mono font-bold">{ingreso.codigo}</span> · {new Date(ingreso.at).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}
               </div>
-              <span className={`shrink-0 text-[11px] px-2 py-1 rounded-full border font-medium ${estadoColor(ot.estado)}`}>{ot.estado}</span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
-              {ot.ubicacion && <span>📍 {ot.ubicacion}</span>}
-              {ot.asignado?.nombre && <span>👷 {ot.asignado.nombre}</span>}
-            </div>
-            <div className="mt-3 flex items-center gap-3 text-xs">
-              <span className="px-2 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-100">Antes: {ot.fotosAntesCount || 0}</span>
-              <span className="px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-100">Después: {ot.fotosDespuesCount || 0}</span>
-              {typeof ot.progreso === 'number' && <span className="text-slate-500 ml-auto">{ot.progreso}%</span>}
-            </div>
-          </button>
-        ))}
+            )}
+            <QrScanPanel
+              perfil={perfil}
+              api={api}
+              onSessionExpired={() => { clearSession(); setPerfil(null) }}
+            />
+          </>
+        ) : (
+          <>
+            {!loadingOts && visibleOts.length === 0 && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-slate-500">
+                No hay órdenes de trabajo para mostrar.
+              </div>
+            )}
+
+            {visibleOts.map(ot => (
+              <button key={ot.id} onClick={() => openOt(ot.id)} className="w-full text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm active:scale-[0.99]">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs text-slate-500 font-medium">{ot.otNum}</div>
+                    <div className="font-semibold text-slate-900 leading-snug">{ot.titulo}</div>
+                  </div>
+                  <span className={`shrink-0 text-[11px] px-2 py-1 rounded-full border font-medium ${estadoColor(ot.estado)}`}>{ot.estado}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                  {ot.ubicacion && <span>📍 {ot.ubicacion}</span>}
+                  {ot.asignado?.nombre && <span>👷 {ot.asignado.nombre}</span>}
+                </div>
+                <div className="mt-3 flex items-center gap-3 text-xs">
+                  <span className="px-2 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-100">Antes: {ot.fotosAntesCount || 0}</span>
+                  <span className="px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-100">Después: {ot.fotosDespuesCount || 0}</span>
+                  {typeof ot.progreso === 'number' && <span className="text-slate-500 ml-auto">{ot.progreso}%</span>}
+                </div>
+              </button>
+            ))}
+          </>
+        )}
       </div>
 
-      {canCreate && (
+      {modo === 'ot' && canCreate && (
         <button onClick={openCreate}
           className="fixed bottom-14 right-4 z-20 px-5 py-4 rounded-2xl bg-teal-700 text-white font-bold shadow-lg shadow-teal-900/30 active:scale-95">
           + Nueva OT
@@ -759,7 +808,9 @@ export default function MovilOTPage() {
       )}
 
       <div className="fixed bottom-0 left-0 right-0 bg-white/95 border-t border-slate-200 px-4 py-2 text-center text-[11px] text-slate-500">
-        Sincroniza solo OT · Fotos antes/después · Conectado al sistema web
+        {modo === 'qr'
+          ? 'Rondas QR · Escaneo con cámara · Registra quién y con qué código'
+          : 'Sincroniza solo OT · Fotos antes/después · Conectado al sistema web'}
       </div>
     </div>
   )

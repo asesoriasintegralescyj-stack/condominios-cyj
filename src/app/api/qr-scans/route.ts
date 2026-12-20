@@ -62,9 +62,22 @@ export async function GET(request: NextRequest) {
     const locMap = new Map<string, { id: string; name: string; location: string; code: string }>()
     for (const loc of locations) locMap.set(loc.id, loc)
 
+    // Enriquecer con el perfil móvil (nombre + código) que registró cada lectura
+    const profileIds = [...new Set(scansRaw.map((s) => s.profileId).filter((x): x is string => !!x))]
+    const perfiles = profileIds.length > 0
+      ? await withRetry(() =>
+          db.movilProfile.findMany({
+            where: { id: { in: profileIds } },
+            select: { id: true, name: true, accessCode: true },
+          }),
+        )
+      : []
+    const perfilMap = new Map(perfiles.map((p) => [p.id, p]))
+
     const scans = scansRaw.map((s) => ({
       ...s,
       location: locMap.get(s.qrLocationId) || null,
+      perfil: s.profileId ? perfilMap.get(s.profileId) || null : null,
     }))
 
     return NextResponse.json({ scans, total })

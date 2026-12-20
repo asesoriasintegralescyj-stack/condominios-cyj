@@ -1,5 +1,5 @@
 /* Service worker mínimo para PWA OT Móvil (scope /movil) */
-const CACHE = 'ot-movil-v1';
+const CACHE = 'ot-movil-v2';
 const SHELL = ['/movil', '/manifest-movil.webmanifest', '/logo.png'];
 
 self.addEventListener('install', (event) => {

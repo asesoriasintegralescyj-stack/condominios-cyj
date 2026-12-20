@@ -121,6 +121,11 @@ interface QrScan {
     location: string
     code: string
   } | null
+  perfil?: {
+    id: string
+    name: string
+    accessCode: string
+  } | null
 }
 
 interface PatenteRecord {
@@ -1854,8 +1859,13 @@ export function QrRondasModule() {
                           <TableCell>
                             <div className="flex items-center gap-1.5 text-sm font-medium">
                               <User className="w-3 h-3 text-slate-400" />
-                              {scan.scannedBy || '—'}
+                              {scan.perfil?.name || scan.scannedBy || '—'}
                             </div>
+                            {scan.perfil?.accessCode && (
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                Código: <code className="px-1 py-0.5 bg-slate-100 rounded font-mono">{scan.perfil.accessCode}</code>
+                              </div>
+                            )}
                           </TableCell>
                           <TableCell>
                             {scan.latitude != null && scan.longitude != null ? (

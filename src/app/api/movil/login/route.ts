@@ -42,9 +42,33 @@ export async function POST(request: NextRequest) {
 
     const { token, expira } = createMovilToken(profile.id)
 
+    // Registrar el ingreso (quién entró y con qué código), sin bloquear el login si falla
+    const ingresoAt = new Date()
+    try {
+      await db.movilAuditLog.create({
+        data: {
+          action: 'movil_login_ok',
+          entityType: 'movil',
+          entityId: '',
+          entityName: profile.name,
+          changes: JSON.stringify({ codigo: profile.accessCode, origen: 'cyj-perf' }),
+          performedBy: 'movil',
+          profileId: profile.id,
+          createdAt: ingresoAt,
+        },
+      })
+    } catch (logErr) {
+      console.error('[movil/login] no se pudo registrar ingreso:', logErr)
+    }
+
     return NextResponse.json({
       token,
       expira,
+      ingreso: {
+        at: ingresoAt.toISOString(),
+        nombre: profile.name,
+        codigo: profile.accessCode,
+      },
       perfil: {
         id: profile.id,
         name: profile.name,
