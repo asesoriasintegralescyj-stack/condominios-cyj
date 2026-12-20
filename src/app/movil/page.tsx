@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-type Perfil = { id: string; name: string; accessCode?: string | null; color?: string | null }
+type Perfil = {
+  id: string
+  name: string
+  accessCode?: string | null
+  color?: string | null
+  permissions?: string[]
+  personalId?: string | null
+}
 type OT = {
   id: string
   otNum: string
@@ -135,6 +142,27 @@ export default function MovilOTPage() {
   const beforeInputRef = useRef<HTMLInputElement>(null)
   const afterInputRef = useRef<HTMLInputElement>(null)
 
+  // create OT
+  const [creating, setCreating] = useState(false)
+  const [newTitulo, setNewTitulo] = useState('')
+  const [newTipo, setNewTipo] = useState('Correctivo')
+  const [newPrioridad, setNewPrioridad] = useState('Media')
+  const [newUbicacion, setNewUbicacion] = useState('')
+  const [newPropiedadId, setNewPropiedadId] = useState('')
+  const [newCentroCostoId, setNewCentroCostoId] = useState('')
+  const [newDescripcion, setNewDescripcion] = useState('')
+  const [newNotas, setNewNotas] = useState('')
+  const [newTareas, setNewTareas] = useState('')
+  const [newFotosAntes, setNewFotosAntes] = useState<string[]>([])
+  const [newFotosDespues, setNewFotosDespues] = useState<string[]>([])
+  const [createIdem, setCreateIdem] = useState('')
+  const [createErr, setCreateErr] = useState('')
+  const [creatingSave, setCreatingSave] = useState(false)
+  const [propiedades, setPropiedades] = useState<{ id: string; nombre: string }[]>([])
+  const [centrosCosto, setCentrosCosto] = useState<{ id: string; codigo: string; nombre: string }[]>([])
+  const newBeforeRef = useRef<HTMLInputElement>(null)
+  const newAfterRef = useRef<HTMLInputElement>(null)
+
   const loadOts = useCallback(async () => {
     setLoadingOts(true)
     try {
@@ -260,6 +288,77 @@ export default function MovilOTPage() {
     }
   }
 
+  const canCreate = !!((perfil?.permissions || []) as string[]).some(p => p === 'create' || p === 'admin')
+
+  const openCreate = async () => {
+    setNewTitulo(''); setNewTipo('Correctivo'); setNewPrioridad('Media'); setNewUbicacion('')
+    setNewPropiedadId(''); setNewCentroCostoId(''); setNewDescripcion(''); setNewNotas(''); setNewTareas('')
+    setNewFotosAntes([]); setNewFotosDespues([]); setCreateErr('')
+    try {
+      const idem = (typeof crypto !== 'undefined' && typeof (crypto as any).randomUUID === 'function')
+        ? (crypto as any).randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      setCreateIdem(idem)
+    } catch {
+      setCreateIdem(`${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    }
+    setCreating(true)
+    try {
+      const data = await api('/api/movil/catalogos')
+      setPropiedades(data.propiedades || [])
+      setCentrosCosto(data.centrosCosto || [])
+    } catch { /* catálogos opcionales */ }
+  }
+
+  const addCreatePhotos = async (files: FileList | null, which: 'antes' | 'despues') => {
+    if (!files || files.length === 0) return
+    setCreateErr('')
+    try {
+      const list = Array.from(files).slice(0, 10)
+      const converted: string[] = []
+      for (const f of list) converted.push(await fileToDataUrl(f))
+      if (which === 'antes') setNewFotosAntes(prev => [...prev, ...converted].slice(0, 12))
+      else setNewFotosDespues(prev => [...prev, ...converted].slice(0, 12))
+    } catch (e: any) {
+      setCreateErr(e.message || 'No se pudo procesar la foto')
+    }
+  }
+
+  const removeCreatePhoto = (which: 'antes' | 'despues', idx: number) => {
+    if (which === 'antes') setNewFotosAntes(prev => prev.filter((_, i) => i !== idx))
+    else setNewFotosDespues(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  const submitCreate = async () => {
+    if (!newTitulo.trim()) { setCreateErr('El título es requerido'); return }
+    setCreatingSave(true); setCreateErr('')
+    try {
+      const tareas = newTareas.split('\n').map(s => s.trim()).filter(Boolean)
+      const payload: any = {
+        _clientIdempotency: createIdem,
+        titulo: newTitulo.trim(),
+        tipo: newTipo,
+        prioridad: newPrioridad,
+        ubicacion: newUbicacion.trim(),
+        propiedadId: newPropiedadId || undefined,
+        centroCostoId: newCentroCostoId || undefined,
+        descripcion: newDescripcion.trim(),
+        notas: newNotas.trim(),
+        fotosAntes: newFotosAntes,
+        fotosDespues: newFotosDespues,
+        tareas,
+      }
+      const data = await api('/api/movil/ots', { method: 'POST', body: JSON.stringify(payload) })
+      setCreating(false)
+      await loadOts()
+      if (data?.ot?.id) await openOt(data.ot.id)
+    } catch (e: any) {
+      setCreateErr(e.message || 'Error al crear OT')
+    } finally {
+      setCreatingSave(false)
+    }
+  }
+
   const visibleOts = useMemo(() => ots, [ots])
 
   if (booting) {
@@ -303,6 +402,154 @@ export default function MovilOTPage() {
             </button>
           </form>
           <p className="text-xs text-slate-400 mt-5 text-center">Usa tu código personal. Las fotos y cambios se sincronizan con el sistema web.</p>
+        </div>
+      </div>
+    )
+  }
+
+  // CREATE VIEW
+  if (creating) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <div className="sticky top-0 z-10 bg-teal-700 text-white px-4 py-3 flex items-center gap-3">
+          <button onClick={() => setCreating(false)} className="px-2 py-1 rounded-lg bg-teal-800 text-sm">← Volver</button>
+          <div className="flex-1 min-w-0">
+            <div className="text-xs opacity-80">Nueva orden de trabajo</div>
+            <div className="font-semibold truncate">Crear OT</div>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-4 max-w-2xl mx-auto pb-28">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Título *</label>
+              <input value={newTitulo} onChange={e => setNewTitulo(e.target.value)} placeholder="Ej: Reparación de luminaria pasillo"
+                className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Tipo</label>
+                <select value={newTipo} onChange={e => setNewTipo(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+                  {['Correctivo', 'Preventivo', 'Mejora', 'Emergencia'].map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Prioridad</label>
+                <select value={newPrioridad} onChange={e => setNewPrioridad(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+                  {['Urgente', 'Alta', 'Media', 'Baja'].map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Ubicación</label>
+              <input value={newUbicacion} onChange={e => setNewUbicacion(e.target.value)} placeholder="Ej: Torre B, piso 3"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Propiedad / Unidad (opcional)</label>
+              <select value={newPropiedadId} onChange={e => setNewPropiedadId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+                <option value="">Sin propiedad</option>
+                {propiedades.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Centro de costo (opcional)</label>
+              <select value={newCentroCostoId} onChange={e => setNewCentroCostoId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white">
+                <option value="">Sin centro de costo</option>
+                {centrosCosto.map(c => <option key={c.id} value={c.id}>{c.codigo} - {c.nombre}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Descripción</label>
+              <textarea value={newDescripcion} onChange={e => setNewDescripcion(e.target.value)} rows={3}
+                placeholder="Describe el trabajo a realizar..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Tareas (una por línea, opcional)</label>
+              <textarea value={newTareas} onChange={e => setNewTareas(e.target.value)} rows={3}
+                placeholder={'Revisar tablero\nCambiar ampolleta'}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Notas</label>
+              <textarea value={newNotas} onChange={e => setNewNotas(e.target.value)} rows={2}
+                placeholder="Observaciones adicionales (opcional)"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            </div>
+          </div>
+
+          {/* FOTOS ANTES */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-800">Fotos ANTES</div>
+                <div className="text-xs text-slate-500">{newFotosAntes.length} foto(s)</div>
+              </div>
+              <button onClick={() => newBeforeRef.current?.click()} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-sm font-medium">+ Agregar</button>
+              <input ref={newBeforeRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+                onChange={e => { addCreatePhotos(e.target.files, 'antes'); e.target.value = '' }} />
+            </div>
+            {newFotosAntes.length === 0 ? (
+              <div className="text-sm text-slate-400 border border-dashed border-slate-200 rounded-xl p-4 text-center">Sin fotos de antes</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {newFotosAntes.map((src, i) => (
+                  <div key={i} className="relative">
+                    <img src={src} alt={`Antes ${i + 1}`} className="w-full h-24 object-cover rounded-lg border border-slate-200" />
+                    <button onClick={() => removeCreatePhoto('antes', i)} className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-red-600 text-white text-xs">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* FOTOS DESPUES */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="font-semibold text-slate-800">Fotos DESPUÉS (opcional)</div>
+                <div className="text-xs text-slate-500">{newFotosDespues.length} foto(s)</div>
+              </div>
+              <button onClick={() => newAfterRef.current?.click()} className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium">+ Agregar</button>
+              <input ref={newAfterRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+                onChange={e => { addCreatePhotos(e.target.files, 'despues'); e.target.value = '' }} />
+            </div>
+            {newFotosDespues.length === 0 ? (
+              <div className="text-sm text-slate-400 border border-dashed border-slate-200 rounded-xl p-4 text-center">Sin fotos de después</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {newFotosDespues.map((src, i) => (
+                  <div key={i} className="relative">
+                    <img src={src} alt={`Después ${i + 1}`} className="w-full h-24 object-cover rounded-lg border border-slate-200" />
+                    <button onClick={() => removeCreatePhoto('despues', i)} className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-red-600 text-white text-xs">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {createErr && <div className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">{createErr}</div>}
+        </div>
+
+        <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-slate-200 p-3">
+          <div className="max-w-2xl mx-auto flex gap-2">
+            <button onClick={() => setCreating(false)} disabled={creatingSave} className="px-4 py-3 rounded-xl border border-slate-300 text-slate-700 font-medium">Cancelar</button>
+            <button onClick={submitCreate} disabled={creatingSave || !newTitulo.trim()} className="flex-1 py-3 rounded-xl bg-teal-700 text-white font-semibold disabled:opacity-50">
+              {creatingSave ? 'Creando...' : 'Crear OT y sincronizar'}
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -503,6 +750,13 @@ export default function MovilOTPage() {
           </button>
         ))}
       </div>
+
+      {canCreate && (
+        <button onClick={openCreate}
+          className="fixed bottom-14 right-4 z-20 px-5 py-4 rounded-2xl bg-teal-700 text-white font-bold shadow-lg shadow-teal-900/30 active:scale-95">
+          + Nueva OT
+        </button>
+      )}
 
       <div className="fixed bottom-0 left-0 right-0 bg-white/95 border-t border-slate-200 px-4 py-2 text-center text-[11px] text-slate-500">
         Sincroniza solo OT · Fotos antes/después · Conectado al sistema web
