@@ -37,21 +37,37 @@ type OT = {
 const TOKEN_KEY = 'movil_ot_token'
 const PERFIL_KEY = 'movil_ot_perfil'
 
+// Almacenamiento seguro: algunos navegadores/webviews móviles bloquean localStorage
+// (modo privado, cookies/datos bloqueados, cuota llena) y lanzan SecurityError.
+// En ese caso la sesión vive solo en memoria mientras la pestaña esté abierta.
+const memStore = new Map<string, string>()
+function storageGet(key: string): string | null {
+  if (memStore.has(key)) return memStore.get(key) ?? null
+  if (typeof window === 'undefined') return null
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+function storageSet(key: string, value: string) {
+  memStore.set(key, value)
+  try { window.localStorage.setItem(key, value) } catch { /* almacenamiento bloqueado: seguimos en memoria */ }
+}
+function storageRemove(key: string) {
+  memStore.delete(key)
+  try { window.localStorage.removeItem(key) } catch { /* almacenamiento bloqueado */ }
+}
+
 function getToken() {
-  if (typeof window === 'undefined') return ''
-  return localStorage.getItem(TOKEN_KEY) || ''
+  return storageGet(TOKEN_KEY) || ''
 }
 function setSession(token: string, perfil: Perfil) {
-  localStorage.setItem(TOKEN_KEY, token)
-  localStorage.setItem(PERFIL_KEY, JSON.stringify(perfil))
+  storageSet(TOKEN_KEY, token)
+  storageSet(PERFIL_KEY, JSON.stringify(perfil))
 }
 function clearSession() {
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(PERFIL_KEY)
+  storageRemove(TOKEN_KEY)
+  storageRemove(PERFIL_KEY)
 }
 function getSavedPerfil(): Perfil | null {
-  if (typeof window === 'undefined') return null
-  try { return JSON.parse(localStorage.getItem(PERFIL_KEY) || 'null') } catch { return null }
+  try { return JSON.parse(storageGet(PERFIL_KEY) || 'null') } catch { return null }
 }
 
 async function api(path: string, init: RequestInit = {}) {
@@ -89,6 +105,21 @@ async function fileToDataUrl(file: File, maxDim = 1280, quality = 0.72): Promise
   if (!ctx) return dataUrl
   ctx.drawImage(img, 0, 0, w, h)
   return canvas.toDataURL('image/jpeg', quality)
+}
+
+const MAX_FOTOS_LADO = 12
+
+// Convierte las fotos elegidas (cámara o galería). Si una imagen no se puede procesar,
+// se omite en vez de botar toda la selección.
+async function filesToDataUrls(files: FileList | null, max: number): Promise<{ urls: string[]; failed: number }> {
+  if (!files || files.length === 0 || max <= 0) return { urls: [], failed: 0 }
+  const list = Array.from(files).slice(0, max)
+  const urls: string[] = []
+  let failed = 0
+  for (const f of list) {
+    try { urls.push(await fileToDataUrl(f)) } catch { failed++ }
+  }
+  return { urls, failed }
 }
 
 function estadoColor(estado: string) {
@@ -186,12 +217,33 @@ export default function MovilOTPage() {
   useEffect(() => {
     const token = getToken()
     const p = getSavedPerfil()
-    if (token && p) {
-      setPerfil(p)
-      api('/api/movil/me').then(d => { setPerfil(d.perfil); localStorage.setItem(PERFIL_KEY, JSON.stringify(d.perfil)) }).catch(() => { clearSession(); setPerfil(null) }).finally(() => setBooting(false))
-    } else {
+    if (!token || !p) {
       setBooting(false)
+      return
     }
+    setPerfil(p)
+    let cancelled = false
+    const ctrl = new AbortController()
+    // Si /me tarda demasiado (red móvil lenta), no dejar la app en "Cargando..." para siempre
+    const timer = window.setTimeout(() => ctrl.abort(), 8000)
+    api('/api/movil/me', { signal: ctrl.signal })
+      .then(d => {
+        if (cancelled) return
+        setPerfil(d.perfil)
+        storageSet(PERFIL_KEY, JSON.stringify(d.perfil))
+      })
+      .catch((e: any) => {
+        if (cancelled) return
+        // Solo cerrar sesión si el servidor la rechazó (401). Timeout/red: seguir con sesión local.
+        if (String(e?.message || '').includes('No autenticado')) {
+          clearSession(); setPerfil(null)
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timer)
+        if (!cancelled) setBooting(false)
+      })
+    return () => { cancelled = true; window.clearTimeout(timer); ctrl.abort() }
   }, [])
 
   useEffect(() => {
@@ -200,7 +252,20 @@ export default function MovilOTPage() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return
-    navigator.serviceWorker.register('/sw-movil.js', { scope: '/movil' }).catch(() => {})
+    let reloaded = false
+    const hadController = !!navigator.serviceWorker.controller
+    const onControllerChange = () => {
+      // Cuando una versión nueva del SW toma control, recargar una vez para usar el build nuevo
+      if (!hadController || reloaded) return
+      reloaded = true
+      window.location.reload()
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
+    navigator.serviceWorker
+      .register('/sw-movil.js', { scope: '/movil', updateViaCache: 'none' })
+      .then(reg => { reg.update().catch(() => {}) })
+      .catch(() => {})
+    return () => navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
   }, [])
 
   const openOt = async (id: string) => {
@@ -251,16 +316,21 @@ export default function MovilOTPage() {
   const addPhotos = async (files: FileList | null, which: 'antes' | 'despues') => {
     if (!files || files.length === 0) return
     setSaveErr('')
-    try {
-      const list = Array.from(files).slice(0, 10)
-      const converted: string[] = []
-      for (const f of list) {
-        converted.push(await fileToDataUrl(f))
-      }
-      if (which === 'antes') setFotosAntes(prev => [...prev, ...converted])
-      else setFotosDespues(prev => [...prev, ...converted])
-    } catch (e: any) {
-      setSaveErr(e.message || 'No se pudo procesar la foto')
+    const actuales = which === 'antes' ? fotosAntes.length : fotosDespues.length
+    const room = MAX_FOTOS_LADO - actuales
+    if (room <= 0) {
+      setSaveErr(`Máximo ${MAX_FOTOS_LADO} fotos por lado. Elimina alguna para agregar otra.`)
+      return
+    }
+    const { urls, failed } = await filesToDataUrls(files, room)
+    if (urls.length > 0) {
+      if (which === 'antes') setFotosAntes(prev => [...prev, ...urls].slice(0, MAX_FOTOS_LADO))
+      else setFotosDespues(prev => [...prev, ...urls].slice(0, MAX_FOTOS_LADO))
+    }
+    if (failed > 0) {
+      setSaveErr(failed === 1
+        ? 'Una imagen no se pudo leer y se omitió.'
+        : `${failed} imágenes no se pudieron leer y se omitieron.`)
     }
   }
 
@@ -317,14 +387,21 @@ export default function MovilOTPage() {
   const addCreatePhotos = async (files: FileList | null, which: 'antes' | 'despues') => {
     if (!files || files.length === 0) return
     setCreateErr('')
-    try {
-      const list = Array.from(files).slice(0, 10)
-      const converted: string[] = []
-      for (const f of list) converted.push(await fileToDataUrl(f))
-      if (which === 'antes') setNewFotosAntes(prev => [...prev, ...converted].slice(0, 12))
-      else setNewFotosDespues(prev => [...prev, ...converted].slice(0, 12))
-    } catch (e: any) {
-      setCreateErr(e.message || 'No se pudo procesar la foto')
+    const actuales = which === 'antes' ? newFotosAntes.length : newFotosDespues.length
+    const room = MAX_FOTOS_LADO - actuales
+    if (room <= 0) {
+      setCreateErr(`Máximo ${MAX_FOTOS_LADO} fotos por lado. Elimina alguna para agregar otra.`)
+      return
+    }
+    const { urls, failed } = await filesToDataUrls(files, room)
+    if (urls.length > 0) {
+      if (which === 'antes') setNewFotosAntes(prev => [...prev, ...urls].slice(0, MAX_FOTOS_LADO))
+      else setNewFotosDespues(prev => [...prev, ...urls].slice(0, MAX_FOTOS_LADO))
+    }
+    if (failed > 0) {
+      setCreateErr(failed === 1
+        ? 'Una imagen no se pudo leer y se omitió.'
+        : `${failed} imágenes no se pudieron leer y se omitieron.`)
     }
   }
 
@@ -502,7 +579,7 @@ export default function MovilOTPage() {
                 <div className="text-xs text-slate-500">{newFotosAntes.length} foto(s)</div>
               </div>
               <button onClick={() => newBeforeRef.current?.click()} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-sm font-medium">+ Agregar</button>
-              <input ref={newBeforeRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+              <input ref={newBeforeRef} type="file" accept="image/*" multiple className="hidden"
                 onChange={e => { addCreatePhotos(e.target.files, 'antes'); e.target.value = '' }} />
             </div>
             {newFotosAntes.length === 0 ? (
@@ -527,7 +604,7 @@ export default function MovilOTPage() {
                 <div className="text-xs text-slate-500">{newFotosDespues.length} foto(s)</div>
               </div>
               <button onClick={() => newAfterRef.current?.click()} className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium">+ Agregar</button>
-              <input ref={newAfterRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+              <input ref={newAfterRef} type="file" accept="image/*" multiple className="hidden"
                 onChange={e => { addCreatePhotos(e.target.files, 'despues'); e.target.value = '' }} />
             </div>
             {newFotosDespues.length === 0 ? (
@@ -616,7 +693,7 @@ export default function MovilOTPage() {
                   <div className="text-xs text-slate-500">{fotosAntes.length} foto(s)</div>
                 </div>
                 <button onClick={() => beforeInputRef.current?.click()} className="px-3 py-2 rounded-xl bg-sky-600 text-white text-sm font-medium">+ Agregar</button>
-                <input ref={beforeInputRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+                <input ref={beforeInputRef} type="file" accept="image/*" multiple className="hidden"
                   onChange={e => { addPhotos(e.target.files, 'antes'); e.target.value = '' }} />
               </div>
               {fotosAntes.length === 0 ? (
@@ -641,7 +718,7 @@ export default function MovilOTPage() {
                   <div className="text-xs text-slate-500">{fotosDespues.length} foto(s)</div>
                 </div>
                 <button onClick={() => afterInputRef.current?.click()} className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium">+ Agregar</button>
-                <input ref={afterInputRef} type="file" accept="image/*" capture="environment" multiple className="hidden"
+                <input ref={afterInputRef} type="file" accept="image/*" multiple className="hidden"
                   onChange={e => { addPhotos(e.target.files, 'despues'); e.target.value = '' }} />
               </div>
               {fotosDespues.length === 0 ? (

@@ -487,7 +487,6 @@ export default function QrScanPanel({ perfil, api, onSessionExpired }: Props) {
           ref={fileRef}
           type="file"
           accept="image/*"
-          capture="environment"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0] || null

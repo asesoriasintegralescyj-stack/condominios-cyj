@@ -20,5 +20,14 @@ export const viewport: Viewport = {
 }
 
 export default function MovilLayout({ children }: { children: React.ReactNode }) {
-  return children
+  return (
+    <>
+      <noscript>
+        <div style={{ fontFamily: 'system-ui, sans-serif', padding: '24px', textAlign: 'center', background: '#f8fafc', color: '#0f172a' }}>
+          Esta aplicación necesita JavaScript activado para funcionar. Actívalo en tu navegador y recarga la página.
+        </div>
+      </noscript>
+      {children}
+    </>
+  )
 }

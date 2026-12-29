@@ -5,6 +5,26 @@ import { createMovilToken } from '@/lib/movil-auth'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
 
+// Registrar intentos fallidos (sin guardar contraseñas) para poder diagnosticar
+async function logFailedLogin(code: string, reason: string, profile?: { id: string; name: string }) {
+  try {
+    await db.movilAuditLog.create({
+      data: {
+        action: 'movil_login_fallo',
+        entityType: 'movil',
+        entityId: '',
+        entityName: profile?.name || code.slice(0, 60),
+        changes: JSON.stringify({ codigo: code.slice(0, 60), motivo: reason, origen: 'cyj-perf' }),
+        performedBy: 'movil',
+        profileId: profile?.id || null,
+        createdAt: new Date(),
+      },
+    })
+  } catch (logErr) {
+    console.error('[movil/login] no se pudo registrar intento fallido:', logErr)
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}))
@@ -26,6 +46,7 @@ export async function POST(request: NextRequest) {
     const profile = profiles.find(p => String(p.accessCode || '').trim().toUpperCase() === codeNorm)
 
     if (!profile) {
+      await logFailedLogin(codeNorm, 'codigo_no_valido')
       return NextResponse.json({ error: 'Código no válido' }, { status: 401 })
     }
 
@@ -33,9 +54,11 @@ export async function POST(request: NextRequest) {
     if (storedPassword) {
       // Profile has a password set: require it
       if (!password) {
+        await logFailedLogin(codeNorm, 'password_requerida', profile)
         return NextResponse.json({ error: 'Contraseña requerida', needsPassword: true }, { status: 401 })
       }
       if (password !== storedPassword) {
+        await logFailedLogin(codeNorm, 'password_incorrecta', profile)
         return NextResponse.json({ error: 'Contraseña incorrecta', needsPassword: true }, { status: 401 })
       }
     }
