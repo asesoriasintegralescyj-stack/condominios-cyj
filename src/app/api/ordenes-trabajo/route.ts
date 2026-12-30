@@ -151,11 +151,15 @@ export async function GET(request: NextRequest) {
     const existingCols = await runOnce('ot:existingCols', detectExistingColumns)
 
     const searchParams = request.nextUrl.searchParams
-    const search = searchParams.get('search') || ''
+    const search = (searchParams.get('search') || '').trim()
     const filterProyectoId = searchParams.get('proyectoId') || ''
     const filterOrigenTipo = searchParams.get('origenTipo') || ''
     const filterOrigenId = searchParams.get('origenId') || ''
-    const filterOtNum = searchParams.get('otNum') || ''
+    const filterOtNum = (searchParams.get('otNum') || '').trim()
+    const filterTitulo = (searchParams.get('titulo') || '').trim()
+    const filterEstado = (searchParams.get('estado') || '').trim()
+    const filterTipo = (searchParams.get('tipo') || '').trim()
+    const filterPrioridad = (searchParams.get('prioridad') || '').trim()
 
     // Paginación opcional (?limit=&offset=). Sin parámetros se mantiene el
     // comportamiento histórico (lista completa) para no romper clientes.
@@ -213,6 +217,26 @@ export async function GET(request: NextRequest) {
       params.push(`%${filterOtNum}%`)
       paramIdx++
     }
+    if (filterTitulo) {
+      conditions.push(`"ot"."titulo" ILIKE $${paramIdx}`)
+      params.push(`%${filterTitulo}%`)
+      paramIdx++
+    }
+    if (filterEstado) {
+      conditions.push(`"ot"."estado" = $${paramIdx}`)
+      params.push(filterEstado)
+      paramIdx++
+    }
+    if (filterTipo) {
+      conditions.push(`"ot"."tipo" = $${paramIdx}`)
+      params.push(filterTipo)
+      paramIdx++
+    }
+    if (filterPrioridad) {
+      conditions.push(`"ot"."prioridad" = $${paramIdx}`)
+      params.push(filterPrioridad)
+      paramIdx++
+    }
     if (personalId) {
       conditions.push(`("ot"."asignadoId" = $${paramIdx} OR EXISTS (SELECT 1 FROM "OTPersonal" "op" WHERE "op"."otId" = "ot"."id" AND "op"."nombre" ILIKE $${paramIdx + 1}))`)
       params.push(personalId)
@@ -233,7 +257,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Caché corta del listado (10 s). Las escrituras la invalidan.
-    const cacheKey = `ot|${search}|${filterProyectoId}|${filterOrigenTipo}|${filterOrigenId}|${limit ?? ''}|${offset ?? ''}|${personalId ?? ''}`
+    const cacheKey = `ot|${search}|${filterOtNum}|${filterTitulo}|${filterEstado}|${filterTipo}|${filterPrioridad}|${filterProyectoId}|${filterOrigenTipo}|${filterOrigenId}|${limit ?? ''}|${offset ?? ''}|${personalId ?? ''}`
     const cached = getListCache<any[]>(cacheKey)
     if (cached) {
       return NextResponse.json(cached, { headers: { 'X-Cache': 'HIT' } })

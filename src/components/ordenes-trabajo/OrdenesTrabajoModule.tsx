@@ -339,6 +339,15 @@ const estadoColors: Record<string, string> = {
   'Cancelado': 'bg-red-100 text-red-700',
 }
 
+type OTFilterField = 'general' | 'otNum' | 'titulo' | 'estado' | 'tipo' | 'prioridad'
+
+// Opciones de los filtros que se eligen desde una lista desplegable
+const OT_FILTER_OPTIONS: Record<'estado' | 'tipo' | 'prioridad', { todos: string; options: string[] }> = {
+  estado: { todos: 'Todos los estados', options: ['Pendiente', 'En Progreso', 'Completado', 'Cancelado'] },
+  tipo: { todos: 'Todos los tipos', options: ['Correctivo', 'Preventivo', 'Mejora', 'Emergencia'] },
+  prioridad: { todos: 'Todas las prioridades', options: ['Urgente', 'Alta', 'Media', 'Baja'] },
+}
+
 export function OrdenesTrabajoModule() {
   const { isPersonal, canEditProgress } = useSession()
   const [ordenes, setOrdenes] = useState<OrdenTrabajo[]>([])
@@ -351,9 +360,8 @@ export function OrdenesTrabajoModule() {
   const [propiedades, setPropiedades] = useState<{ id: string; nombre: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [savingOT, setSavingOT] = useState(false) // Previene doble click al guardar OT
-  const [search, setSearch] = useState('')
-  const [otNumFilter, setOtonNumFilter] = useState('')
-  const [filterField, setFilterField] = useState<'general' | 'otNum' | 'titulo' | 'estado' | 'tipo' | 'prioridad'>('general')
+  const [filterField, setFilterField] = useState<OTFilterField>('general')
+  const [filterValue, setFilterValue] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
   const [selectedOT, setSelectedOT] = useState<OrdenTrabajo | null>(null)
@@ -412,14 +420,14 @@ export function OrdenesTrabajoModule() {
   const [documentosSubiendo, setDocumentosSubiendo] = useState<{ key: string; nombre: string; porcentaje: number }[]>([])
   const [documentosPendientes, setDocumentosPendientes] = useState<File[]>([])
 
-  const fetchOrdenes = async (searchTerm = '', otNum = '', field: string = 'general') => {
+  const fetchOrdenes = async (field: OTFilterField = 'general', value: string = '') => {
     setLoading(true)
     try {
       const params = new URLSearchParams()
-      if (field === 'otNum') {
-        if (otNum) params.set('otNum', otNum)
-      } else {
-        if (searchTerm) params.set('search', searchTerm)
+      const val = value.trim()
+      if (val) {
+        if (field === 'general') params.set('search', val)
+        else params.set(field, val)
       }
       const qs = params.toString()
       const url = qs ? `/api/ordenes-trabajo?${qs}` : '/api/ordenes-trabajo'
@@ -450,7 +458,7 @@ export function OrdenesTrabajoModule() {
   }
 
   const handleRefresh = async () => {
-    await fetchOrdenes(search, otNumFilter, filterField)
+    await fetchOrdenes(filterField, filterValue)
     toast.success('OTs actualizadas correctamente')
   }
 
@@ -496,17 +504,20 @@ export function OrdenesTrabajoModule() {
     void (async () => {
       await fetchCatalogs()
     })()
-    // Auto-refresh cada 5 minutos
-    const interval = setInterval(() => {
-      fetchOrdenes(search, otNumFilter, filterField)
-    }, 300000) // 5 min (optimizado BD)
-    return () => clearInterval(interval)
   }, [])
 
   useEffect(() => {
-    const timeout = setTimeout(() => fetchOrdenes(search, otNumFilter, filterField), 300)
+    const timeout = setTimeout(() => fetchOrdenes(filterField, filterValue), 300)
     return () => clearTimeout(timeout)
-  }, [search, otNumFilter, filterField])
+  }, [filterField, filterValue])
+
+  // Auto-refresh cada 5 minutos con el filtro activo
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchOrdenes(filterField, filterValue)
+    }, 300000) // 5 min (optimizado BD)
+    return () => clearInterval(interval)
+  }, [filterField, filterValue])
 
   const openDialog = async (otParam?: OrdenTrabajo) => {
     if (otParam) {
@@ -790,7 +801,7 @@ export function OrdenesTrabajoModule() {
         throw new Error(await leerErrorApi(res, 'Error al guardar el progreso'))
       }
       setProgressDialogOpen(false)
-      fetchOrdenes(search, otNumFilter, filterField)
+      fetchOrdenes(filterField, filterValue)
     } catch (error) {
       console.error('Error updating progress:', error)
       toast.error(error instanceof Error ? error.message : 'Error al guardar el progreso')
@@ -961,7 +972,7 @@ export function OrdenesTrabajoModule() {
         }
       }
       setDialogOpen(false)
-      fetchOrdenes(search, otNumFilter, filterField)
+      fetchOrdenes(filterField, filterValue)
     } catch (error) {
       console.error('Error saving OT:', error)
       toast.error(error instanceof Error ? error.message : 'Error al guardar OT')
@@ -975,7 +986,7 @@ export function OrdenesTrabajoModule() {
     try {
       const result = await apiPost(`/api/ordenes-trabajo/${id}`, null, { method: 'DELETE' })
       if (!result.ok) { toast.error(result.error || 'Error al eliminar OT'); return }
-      fetchOrdenes(search, otNumFilter, filterField)
+      fetchOrdenes(filterField, filterValue)
     } catch (error) {
       console.error('Error deleting OT:', error)
     }
@@ -1418,7 +1429,13 @@ export function OrdenesTrabajoModule() {
             {/* Actions */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="w-48">
-          <Select value={filterField} onValueChange={(v) => setFilterField(v as any)}>
+          <Select
+            value={filterField}
+            onValueChange={(v) => {
+              setFilterField(v as OTFilterField)
+              setFilterValue('')
+            }}
+          >
             <SelectTrigger className="h-9">
               <SelectValue placeholder="Filtrar por..." />
             </SelectTrigger>
@@ -1432,19 +1449,38 @@ export function OrdenesTrabajoModule() {
             </SelectContent>
           </Select>
         </div>
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-          <Input
-            placeholder={filterField === 'otNum' ? 'Ej: 001' : filterField === 'estado' ? 'Ej: Pendiente' : filterField === 'tipo' ? 'Ej: Correctivo' : filterField === 'prioridad' ? 'Ej: Alta' : 'Buscar...'}
-            value={filterField === 'otNum' ? otNumFilter : search}
-            onChange={(e) => {
-              const v = e.target.value
-              if (filterField === 'otNum') { setOtonNumFilter(v); setSearch('') }
-              else { setSearch(v); setOtonNumFilter('') }
-            }}
-            className="pl-9"
-          />
-        </div>
+        {filterField === 'estado' || filterField === 'tipo' || filterField === 'prioridad' ? (
+          <div className="flex-1 max-w-xs">
+            <Select
+              value={filterValue || 'todos'}
+              onValueChange={(v) => setFilterValue(v === 'todos' ? '' : v)}
+            >
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder={OT_FILTER_OPTIONS[filterField].todos} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">{OT_FILTER_OPTIONS[filterField].todos}</SelectItem>
+                {OT_FILTER_OPTIONS[filterField].options.map((opcion) => (
+                  <SelectItem key={opcion} value={opcion}>{opcion}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <div className="relative flex-1 max-w-xs">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <Input
+              placeholder={
+                filterField === 'otNum' ? 'Ej: 0286'
+                  : filterField === 'titulo' ? 'Buscar por título...'
+                    : 'Buscar en N° OT, título o estado...'
+              }
+              value={filterValue}
+              onChange={(e) => setFilterValue(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+        )}
 
         <Button variant="outline" onClick={seedCatalogs} className="flex items-center gap-2">
           <Database className="w-4 h-4" />
