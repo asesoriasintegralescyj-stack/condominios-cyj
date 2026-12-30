@@ -96,12 +96,71 @@ async function leerErrorApi(res: Response, fallback: string): Promise<string> {
     const err = await res.json().catch(() => ({} as any))
     return String(err.details || err.detail || err.error || fallback)
   }
-  if (res.status === 413) return 'Las fotos son demasiado grandes para enviar la OT. Reduce su tamaño o cantidad e intenta de nuevo.'
+  if (res.status === 413) return 'El contenido (fotos o documentos) es demasiado grande para enviar. Reduce su tamaño e intenta de nuevo.'
   if (res.status === 504 || res.status === 502) return 'El servidor tardó demasiado en responder. Intenta guardar nuevamente.'
   if (res.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente.'
   const txt = await res.text().catch(() => '')
   const extra = txt.replace(/\s+/g, ' ').trim().slice(0, 140)
   return `${fallback} (HTTP ${res.status}${extra ? ': ' + extra : ''})`
+}
+
+// Documentos: subida por partes para no superar el límite de payload del servidor
+const CHUNK_DOC_CHARS = 2_000_000
+const MAX_DOC_BYTES = 30 * 1024 * 1024
+
+interface DocOT {
+  id: string
+  nombre: string
+  tipo?: string
+  tamaño: number
+}
+
+function leerArchivoDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error(`No se pudo leer "${file.name}"`))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function subirDocumentoOT(otId: string, file: File, onProgreso?: (pct: number) => void): Promise<void> {
+  if (file.size > MAX_DOC_BYTES) throw new Error(`"${file.name}" supera el máximo de 30 MB.`)
+  const dataUrl = await leerArchivoDataUrl(file)
+  const post = async (body: any) => {
+    const res = await fetch(`/api/ordenes-trabajo/${otId}/documentos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) throw new Error(await leerErrorApi(res, `No se pudo subir "${file.name}"`))
+    return res.json().catch(() => ({} as any))
+  }
+  const inicio = await post({
+    action: 'init',
+    nombre: file.name,
+    tipo: file.type || 'application/octet-stream',
+    tamaño: file.size,
+  })
+  const docId = inicio?.id
+  if (!docId) throw new Error(`No se pudo iniciar la subida de "${file.name}".`)
+  try {
+    const total = Math.max(1, Math.ceil(dataUrl.length / CHUNK_DOC_CHARS))
+    for (let i = 0; i < total; i++) {
+      const chunk = dataUrl.slice(i * CHUNK_DOC_CHARS, (i + 1) * CHUNK_DOC_CHARS)
+      await post({ action: 'chunk', docId, chunk })
+      onProgreso?.(Math.round(((i + 1) / total) * 95))
+    }
+    await post({ action: 'finalize', docId, esperado: dataUrl.length })
+    onProgreso?.(100)
+  } catch (e) {
+    await fetch(`/api/ordenes-trabajo/${otId}/documentos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cancel', docId }),
+    }).catch(() => {})
+    throw e
+  }
 }
 
 // Interfaces
@@ -348,6 +407,10 @@ export function OrdenesTrabajoModule() {
   const [fotosDespuesOriginales, setFotosDespuesOriginales] = useState<string[]>([])
   const [fotosAntesDirty, setFotosAntesDirty] = useState(false)
   const [fotosDespuesDirty, setFotosDespuesDirty] = useState(false)
+  // Documentos guardados en la OT (metadatos), documentos subiéndose y pendientes (OT nueva)
+  const [documentosOT, setDocumentosOT] = useState<DocOT[]>([])
+  const [documentosSubiendo, setDocumentosSubiendo] = useState<{ key: string; nombre: string; porcentaje: number }[]>([])
+  const [documentosPendientes, setDocumentosPendientes] = useState<File[]>([])
 
   const fetchOrdenes = async (searchTerm = '', otNum = '', field: string = 'general') => {
     setLoading(true)
@@ -494,6 +557,18 @@ export function OrdenesTrabajoModule() {
       } catch (e) {
         console.error('Error cargando detalle OT:', e)
       }
+
+      // 3. Documentos: solo metadatos (el archivo se descarga aparte)
+      let docsData: DocOT[] = []
+      try {
+        const resDocs = await fetch(`/api/ordenes-trabajo/${otParam.id}/documentos`)
+        if (resDocs.ok) {
+          const j = await resDocs.json()
+          if (Array.isArray(j)) docsData = j
+        }
+      } catch (e) {
+        console.error('Error cargando documentos:', e)
+      }
       
       setEditingOT(ot)
       setFormData({
@@ -530,6 +605,9 @@ export function OrdenesTrabajoModule() {
       setFotosDespuesOriginales(fotosDespuesData)
       setFotosAntesDirty(false)
       setFotosDespuesDirty(false)
+      setDocumentosOT(docsData)
+      setDocumentosSubiendo([])
+      setDocumentosPendientes([])
       // Guardar conteos por si se necesitan
       ;(ot as any).fotosAntesCount = fotosAntesCount
       ;(ot as any).fotosDespuesCount = fotosDespuesCount
@@ -568,8 +646,73 @@ export function OrdenesTrabajoModule() {
       setFotosDespuesOriginales([])
       setFotosAntesDirty(false)
       setFotosDespuesDirty(false)
+      setDocumentosOT([])
+      setDocumentosSubiendo([])
+      setDocumentosPendientes([])
     }
     setDialogOpen(true)
+  }
+
+  const cargarDocumentos = async (otId: string) => {
+    try {
+      const res = await fetch(`/api/ordenes-trabajo/${otId}/documentos`)
+      if (res.ok) {
+        const j = await res.json()
+        if (Array.isArray(j)) setDocumentosOT(j)
+      }
+    } catch (e) {
+      console.error('Error cargando documentos:', e)
+    }
+  }
+
+  const eliminarDocumentoOT = async (otId: string, docId: string) => {
+    try {
+      const res = await fetch(`/api/ordenes-trabajo/${otId}/documentos/${docId}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(await leerErrorApi(res, 'No se pudo eliminar el documento'))
+      await cargarDocumentos(otId)
+      toast.success('Documento eliminado')
+    } catch (e) {
+      console.error('Error eliminando documento:', e)
+      toast.error(e instanceof Error ? e.message : 'No se pudo eliminar el documento')
+    }
+  }
+
+  const agregarDocumentos = async (files: FileList | null) => {
+    const lista = files ? Array.from(files) : []
+    if (lista.length === 0) return
+    if (!editingOT) {
+      // OT nueva: se adjuntan al crearla (después del POST)
+      const validos = lista.filter(f => {
+        if (f.size > MAX_DOC_BYTES) {
+          toast.error(`"${f.name}" supera el máximo de 30 MB.`)
+          return false
+        }
+        return true
+      })
+      if (validos.length > 0) setDocumentosPendientes(prev => [...prev, ...validos])
+      return
+    }
+    const otId = editingOT.id
+    for (const file of lista) {
+      if (file.size > MAX_DOC_BYTES) {
+        toast.error(`"${file.name}" supera el máximo de 30 MB.`)
+        continue
+      }
+      const key = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      setDocumentosSubiendo(prev => [...prev, { key, nombre: file.name, porcentaje: 0 }])
+      try {
+        await subirDocumentoOT(otId, file, (pct) => {
+          setDocumentosSubiendo(prev => prev.map(x => x.key === key ? { ...x, porcentaje: pct } : x))
+        })
+        toast.success(`Documento "${file.name}" subido`)
+      } catch (e) {
+        console.error('Error subiendo documento:', e)
+        toast.error(e instanceof Error ? e.message : `No se pudo subir "${file.name}"`)
+      } finally {
+        setDocumentosSubiendo(prev => prev.filter(x => x.key !== key))
+      }
+    }
+    if (editingOT?.id === otId) await cargarDocumentos(otId)
   }
 
   const openDetailDialog = async (ot: OrdenTrabajo) => {
@@ -761,6 +904,8 @@ export function OrdenesTrabajoModule() {
     }
     if (fotosAntesPayload !== undefined) dataToSend.fotosAntes = fotosAntesPayload
     if (fotosDespuesPayload !== undefined) dataToSend.fotosDespues = fotosDespuesPayload
+    // Los documentos se suben por su propio endpoint (nunca dentro del guardado de la OT)
+    delete dataToSend.documentos
 
     try {
       if (editingOT) {
@@ -796,6 +941,23 @@ export function OrdenesTrabajoModule() {
           toast.info('Esta OT ya fue creada previamente')
         } else {
           toast.success(`OT ${result.otNum} creada correctamente`)
+        }
+        // Subir documentos pendientes (seleccionados antes de crear la OT)
+        if (result?.id && documentosPendientes.length > 0) {
+          let subidos = 0
+          let fallidos = 0
+          for (const f of documentosPendientes) {
+            try {
+              await subirDocumentoOT(result.id, f)
+              subidos++
+            } catch (e) {
+              fallidos++
+              console.error('Error subiendo documento pendiente:', e)
+            }
+          }
+          if (subidos > 0) toast.success(`${subidos} documento(s) adjuntado(s)`)
+          if (fallidos > 0) toast.error(`${fallidos} documento(s) no se pudieron subir. Puedes agregarlos editando la OT.`)
+          setDocumentosPendientes([])
         }
       }
       setDialogOpen(false)
@@ -2255,7 +2417,9 @@ export function OrdenesTrabajoModule() {
               {/* Documentos Tab */}
               <TabsContent value="documentos" className="space-y-4 mt-0">
                 <div className="flex justify-between items-center">
-                  <h3 className="font-semibold text-sm">Documentos Adjuntos ({(formData as any).documentos?.length || 0})</h3>
+                  <h3 className="font-semibold text-sm">
+                    Documentos Adjuntos ({documentosOT.length + documentosPendientes.length + documentosSubiendo.length})
+                  </h3>
                   <label className="cursor-pointer">
                     <input
                       type="file"
@@ -2263,27 +2427,8 @@ export function OrdenesTrabajoModule() {
                       accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.jpg,.jpeg,.png"
                       className="hidden"
                       onChange={(e) => {
-                        const files = e.target.files;
-                        if (!files) return;
-                        const docs = (formData as any).documentos || [];
-                        Array.from(files).forEach(file => {
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            const newDoc = {
-                              nombre: file.name,
-                              tipo: file.type || 'application/octet-stream',
-                              tamaño: file.size,
-                              data: reader.result as string,
-                              fechaSubida: new Date().toISOString(),
-                            };
-                            setFormData((prev: any) => ({
-                              ...prev,
-                              documentos: [...(prev.documentos || []), newDoc],
-                            }));
-                          };
-                          reader.readAsDataURL(file);
-                        });
-                        e.target.value = '';
+                        void agregarDocumentos(e.target.files)
+                        e.target.value = ''
                       }}
                     />
                     <span className="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium cursor-pointer hover:bg-blue-700">
@@ -2291,8 +2436,11 @@ export function OrdenesTrabajoModule() {
                     </span>
                   </label>
                 </div>
+                <p className="text-xs text-slate-500">
+                  PDF, Word, Excel o imágenes (máx. 30 MB cada uno). Se suben por partes y no afectan el guardado de la OT.
+                </p>
 
-                {(formData as any).documentos?.length > 0 ? (
+                {(documentosOT.length > 0 || documentosPendientes.length > 0 || documentosSubiendo.length > 0) ? (
                   <div className="border rounded-lg overflow-hidden">
                     <table className="w-full text-sm">
                       <thead className="bg-slate-50">
@@ -2304,9 +2452,9 @@ export function OrdenesTrabajoModule() {
                         </tr>
                       </thead>
                       <tbody>
-                        {(formData as any).documentos.map((doc: any, i: number) => (
-                          <tr key={i} className="border-t">
-                            <td className="p-2 text-xs font-medium">{doc.nombre}</td>
+                        {documentosOT.map((doc) => (
+                          <tr key={doc.id} className="border-t">
+                            <td className="p-2 text-xs font-medium break-all">{doc.nombre}</td>
                             <td className="p-2 text-xs text-slate-500">{doc.tipo?.split('/')[1]?.toUpperCase() || 'FILE'}</td>
                             <td className="p-2 text-xs text-right text-slate-500">
                               {doc.tamaño < 1024 ? `${doc.tamaño} B` :
@@ -2315,28 +2463,55 @@ export function OrdenesTrabajoModule() {
                             </td>
                             <td className="p-2 text-center">
                               <div className="flex gap-1 justify-center">
-                                <a
-                                  href={doc.data}
-                                  download={doc.nombre}
-                                  className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                                  title="Descargar"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                </a>
-                                <button
-                                  onClick={() => {
-                                    setFormData((prev: any) => ({
-                                      ...prev,
-                                      documentos: (prev.documentos || []).filter((_: any, idx: number) => idx !== i),
-                                    }));
-                                  }}
-                                  className="p-1 text-red-600 hover:bg-red-50 rounded"
-                                  title="Eliminar"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {editingOT && (
+                                  <a
+                                    href={`/api/ordenes-trabajo/${editingOT.id}/documentos/${doc.id}`}
+                                    download={doc.nombre}
+                                    className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                                    title="Descargar"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                                {editingOT && (
+                                  <button
+                                    onClick={() => { void eliminarDocumentoOT(editingOT.id, doc.id) }}
+                                    className="p-1 text-red-600 hover:bg-red-50 rounded"
+                                    title="Eliminar"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
+                          </tr>
+                        ))}
+                        {documentosPendientes.map((file, i) => (
+                          <tr key={`pend-${i}`} className="border-t bg-amber-50/40">
+                            <td className="p-2 text-xs font-medium break-all">{file.name}</td>
+                            <td className="p-2 text-xs text-slate-500">{file.type?.split('/')[1]?.toUpperCase() || 'FILE'}</td>
+                            <td className="p-2 text-xs text-right text-slate-500">
+                              {file.size < 1024 ? `${file.size} B` :
+                               file.size < 1048576 ? `${(file.size/1024).toFixed(1)} KB` :
+                               `${(file.size/1048576).toFixed(1)} MB`}
+                            </td>
+                            <td className="p-2 text-center">
+                              <button
+                                onClick={() => setDocumentosPendientes(prev => prev.filter((_, idx) => idx !== i))}
+                                className="p-1 text-red-600 hover:bg-red-50 rounded"
+                                title="Quitar"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                        {documentosSubiendo.map((d) => (
+                          <tr key={d.key} className="border-t bg-blue-50/40">
+                            <td className="p-2 text-xs font-medium break-all">{d.nombre}</td>
+                            <td className="p-2 text-xs text-blue-600">Subiendo…</td>
+                            <td className="p-2 text-xs text-right text-blue-600">{d.porcentaje}%</td>
+                            <td className="p-2 text-center text-xs text-slate-400">—</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2348,6 +2523,9 @@ export function OrdenesTrabajoModule() {
                     <p className="text-sm">Sin documentos adjuntos</p>
                     <p className="text-xs text-slate-400 mt-1">PDF, Word, Excel, imagenes, etc.</p>
                   </div>
+                )}
+                {documentosPendientes.length > 0 && (
+                  <p className="text-xs text-amber-600">Los documentos pendientes se subirán al guardar la OT.</p>
                 )}
               </TabsContent>
             </div>

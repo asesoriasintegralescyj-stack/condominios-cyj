@@ -42,7 +42,8 @@ export async function GET(
           herramientas: true,
           tareas: true,
           personalOT: true,
-          documentos: true,
+          // Solo metadatos: el archivo (base64) puede pesar varios MB y se descarga aparte
+          documentos: { select: { id: true, nombre: true, tipo: true } },
         }
       })
     } catch (prismaErr: any) {
