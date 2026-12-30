@@ -6,6 +6,7 @@ import { backupOTToDrive } from '@/lib/backup-helpers'
 import { runOnce } from '@/lib/schema-guard'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
 import { getListCache, setListCache, clearListCache } from '@/lib/list-cache'
+import { validarFotosNuevas } from '@/lib/ot-fotos'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -469,6 +470,12 @@ export async function POST(request: NextRequest) {
     // Extract resources from data
     const { materiales, herramientas, tareas, personalOT, centroCostoId, proyectoId, origenTipo, origenId, origenCodigo, _clientIdempotency: _idem, ...otData } = data
 
+    // Validar fotos nuevas (tamaño y cantidad) antes de crear
+    const fotosAntesVal = validarFotosNuevas(otData.fotosAntes)
+    if ('error' in fotosAntesVal) return apiError(fotosAntesVal.error, 400)
+    const fotosDespuesVal = validarFotosNuevas(otData.fotosDespues)
+    if ('error' in fotosDespuesVal) return apiError(fotosDespuesVal.error, 400)
+
     // ─── VALIDAR FKs: Asegurar que los IDs referenciados existan en la BD ───
     const validatedCentroCostoId = await validateFK('CentroCostoMaster', centroCostoId)
     const validatedPropiedadId = await validateFK('Propiedad', otData.propiedadId)
@@ -524,8 +531,8 @@ export async function POST(request: NextRequest) {
       formaPago: otData.formaPago || null,
       creadoPor: session.user.id,
       creadoPorNombre: session.user.nombre || session.user.email,
-      fotosAntes: otData.fotosAntes && otData.fotosAntes.length > 0 ? JSON.stringify(otData.fotosAntes) : null,
-      fotosDespues: otData.fotosDespues && otData.fotosDespues.length > 0 ? JSON.stringify(otData.fotosDespues) : null,
+      fotosAntes: fotosAntesVal.fotos ? JSON.stringify(fotosAntesVal.fotos) : null,
+      fotosDespues: fotosDespuesVal.fotos ? JSON.stringify(fotosDespuesVal.fotos) : null,
       materiales: materiales && materiales.length > 0 ? {
         create: materiales.map((m: any) => ({
           descripcion: m.descripcion || 'Sin descripción',
@@ -627,7 +634,9 @@ export async function POST(request: NextRequest) {
     // ─── Backup a Google Drive (fire-and-forget) ───
     void backupOTToDrive(orden.id)
 
-    return NextResponse.json(orden)
+    // No devolver las fotos completas (pueden pesar varios MB y el cliente no las usa)
+    const { fotosAntes: _fa, fotosDespues: _fd, ...ordenSinFotos } = orden as any
+    return NextResponse.json(ordenSinFotos)
   } catch (error: any) {
     console.error('[OT POST] Error creating orden:', error)
     const errMsg = error instanceof Error

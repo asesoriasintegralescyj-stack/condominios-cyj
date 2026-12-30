@@ -5,6 +5,7 @@ import { apiError } from '@/lib/api-helpers'
 import { backupOTToDrive } from '@/lib/backup-helpers'
 import { clearProyectosListCache } from '@/lib/proyectos-cache'
 import { clearListCache } from '@/lib/list-cache'
+import { contarFotosJson, resolverFotosEdicion } from '@/lib/ot-fotos'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -141,6 +142,8 @@ export async function PUT(
         fechaInicioReal: true,
         fechaInicio: true,
         progreso: true,
+        fotosAntes: true,
+        fotosDespues: true,
       }
     })
 
@@ -180,23 +183,20 @@ export async function PUT(
       formaPago: data.formaPago || null,
     }
 
-    // Solo actualizar fotos si el frontend las envía con contenido
-    // (no vacías) o si explícitamente las quiere borrar (null)
+    // Fotos: el frontend puede omitir el campo (no tocar), enviar null (borrar todas)
+    // o un array con fotos nuevas y referencias "@ref:<sha1>" a fotos ya guardadas.
     if (data.fotosAntes !== undefined) {
-      if (Array.isArray(data.fotosAntes) && data.fotosAntes.length > 0) {
-        updateData.fotosAntes = JSON.stringify(data.fotosAntes)
-      } else if (data.fotosAntes === null) {
-        updateData.fotosAntes = null
-      }
-      // Si data.fotosAntes es [] (array vacío), NO se incluye en updateData
-      // → se preservan las fotos existentes
+      const res = resolverFotosEdicion(data.fotosAntes, currentOT.fotosAntes)
+      if (res && 'error' in res) return apiError(res.error, 400)
+      if (res === null) updateData.fotosAntes = null
+      else if (res) updateData.fotosAntes = JSON.stringify(res.fotos)
+      // res === undefined → [] o solo referencias inválidas: no tocar
     }
     if (data.fotosDespues !== undefined) {
-      if (Array.isArray(data.fotosDespues) && data.fotosDespues.length > 0) {
-        updateData.fotosDespues = JSON.stringify(data.fotosDespues)
-      } else if (data.fotosDespues === null) {
-        updateData.fotosDespues = null
-      }
+      const res = resolverFotosEdicion(data.fotosDespues, currentOT.fotosDespues)
+      if (res && 'error' in res) return apiError(res.error, 400)
+      if (res === null) updateData.fotosDespues = null
+      else if (res) updateData.fotosDespues = JSON.stringify(res.fotos)
     }
 
     // ===== Automatic time tracking =====
@@ -431,7 +431,14 @@ export async function PUT(
     // ─── Backup actualización OT a Google Drive (fire-and-forget) ───
     void backupOTToDrive(id)
 
-    return NextResponse.json(orden)
+    // No devolver las fotos completas en la respuesta (pueden pesar varios MB):
+    // el frontend no las usa al guardar y solo inflan la respuesta.
+    const { fotosAntes: _fa, fotosDespues: _fd, ...ordenSinFotos } = (orden || {}) as any
+    return NextResponse.json({
+      ...ordenSinFotos,
+      fotosAntesCount: contarFotosJson(_fa),
+      fotosDespuesCount: contarFotosJson(_fd),
+    })
   } catch (error: any) {
     console.error('Error updating orden:', error)
     // Devolver el error real para debugging
@@ -439,7 +446,7 @@ export async function PUT(
     const errCode = error?.code || ''
     const errDetail = error?.meta ? JSON.stringify(error.meta) : ''
     return NextResponse.json(
-      { error: errMsg, code: errCode, detail: errDetail },
+      { error: errMsg, details: errDetail, detail: errDetail, code: errCode },
       { status: 500 }
     )
   }

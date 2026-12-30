@@ -367,16 +367,28 @@ model OrdenTrabajo {
   fechaAprobacion   String?  // Fecha de aprobación/rechazo
   aprobadoPor       String?  // ID del usuario que aprobó/rechazó
   observacionesAprob String? // Observaciones del supervisor
+  // Aprobación supervisor - Flujo 2 etapas
+  etapaAprobacionSupervisor String? // Pendiente, Aprobada, Rechazada (etapa 1: Jefe de Operaciones)
+  supervisorAprobadorId     String? // ID del supervisor que aprobó/rechazó
+  supervisorAprobadorNombre String? // Nombre legible del supervisor
+  supervisorFechaAprobacion String? // Fecha de aprobación del supervisor
+  supervisorObservaciones   String? // Observaciones del supervisor
   creadoPor         String?  // ID del usuario que creó la OT
   creadoPorNombre   String?  // nombre legible del creador
   perfilMovilId     String?  // ID del MovilProfile que creó la OT desde la app móvil
   
+  // Origen: permite enlazar OT a Proyecto u otra entidad
+  origenTipo        String?  // "Proyecto", "Manual", etc.
+  origenId          String?  // ID de la entidad origen
+  origenCodigo      String?  // Codigo legible: "PROY-001", etc.
+
   // Fotos antes y después
   fotosAntes      String?  // JSON array de fotos antes del trabajo
   fotosDespues    String?  // JSON array de fotos después del trabajo
 
   // Google Drive
   driveFolderId  String?  // ID de la carpeta de la OT en Drive
+
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -402,6 +414,11 @@ model OrdenTrabajo {
   personalOT      OTPersonal[]
   documentos      OTDocumento[]
   historialAprobaciones HistorialAprobacionOT[]
+
+  // Relación con Proyecto (OT creada desde un proyecto)
+  proyectoId      String?
+  proyecto        Proyecto?  @relation(fields: [proyectoId], references: [id])
+
   @@index([condominioId, estado])
   @@index([estadoAprobacion])
   @@index([asignadoId])
@@ -411,6 +428,9 @@ model OrdenTrabajo {
   @@index([perfilMovilId])
   @@index([createdAt])
   @@index([fechaInicio])
+  @@index([origenTipo, origenId])
+  @@index([driveFolderId])
+  @@index([proyectoId])
 }
 
 model OTMaterial {
@@ -514,6 +534,10 @@ model Proyecto {
   driveFolderId  String?  // ID de la carpeta raíz del proyecto en Drive
   driveData      String?  // JSON con IDs de subcarpetas
 
+  // Vinculación con OT y SC creadas desde este proyecto
+  otsVinculadas  String?  // JSON array: [{id, otNum, titulo, estado, createdAt}]
+  scsVinculadas  String?  // JSON array: [{id, codigo, titulo, estado, createdAt}]
+
   // Relación con Condominio
   condominioId  String?
   condominio    Condominio? @relation(fields: [condominioId], references: [id])
@@ -527,6 +551,10 @@ model Proyecto {
   tareas        ProyectoTarea[]
   personal      ProyectoPersonal[]
   documentos    ProyectoDocumento[]
+
+  // Relación inversa: OTs creadas desde este proyecto
+  ordenesTrabajo  OrdenTrabajo[]
+
   @@index([condominioId, estado])
   @@index([centroCostoId])
   @@index([driveFolderId])
@@ -1626,7 +1654,7 @@ model MovilProfile {
   id          String   @id @default(cuid())
   name        String
   password    String   @default("")
-  accessCode  String   @default("")
+  accessCode  String   @default("") @unique
   color       String   @default("")
   icon        String   @default("")
   workAreaIds String[] @default([])
@@ -1767,5 +1795,63 @@ model GoogleAccount {
 
   @@index([userId])
   @@index([email])
+}
+
+// ============================================
+// AUTOMATIZACIONES
+// ============================================
+model Automatizacion {
+  id                  String    @id @default(cuid())
+  codigo              String    @unique                  // Ej: ALERTA_RONDA_NOCHE
+  nombre              String                             // Ej: Alerta Rondas Noche
+  descripcion         String?
+  categoria           String                             // alertas, reportes, rondas, backups
+  endpoint            String                             // Ej: /api/alertas/rondas-diario
+  metodo              String    @default("GET")          // GET, POST
+  activa              Boolean   @default(true)
+  modoManual          Boolean   @default(false)          // Si true, solo se ejecuta manualmente
+  cronSchedule        String?                            // Ej: "0 10 * * *" (cron expression)
+  cronDescription     String?                            // Ej: "Todos los días a las 10:00"
+  requiereAuth        Boolean   @default(true)
+  maxDuration         Int       @default(30000)          // Timeout en ms
+  reintentos          Int       @default(1)
+  timeoutMs           Int       @default(30000)
+  parametros          String?                            // JSON con parámetros adicionales
+  correos             String?                            // JSON array de emails destinatarios
+  fechaInicio         DateTime?                          // Fecha de inicio de la programación
+  fechaFin            DateTime?                          // Fecha de fin de la programación
+  horaEjecucion       String?                            // HH:mm - hora de ejecución
+  diasSemana          String?                            // JSON array de días: [1,2,3,4,5] (lun=1, dom=7)
+  icono               String?                            // Nombre del icono (Bell, Database, etc.)
+  color               String?                            // Color (blue, amber, green, etc.)
+  orden               Int       @default(0)
+  ultimaEjecucion     DateTime?
+  ultimoResultado     String?                            // exitoso, error, timeout
+  ultimoError         String?
+  proximaEjecucion    DateTime?
+  ejecucionesExitosas Int       @default(0)
+  ejecucionesFallidas Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([categoria])
+  @@index([activa])
+  @@index([codigo])
+}
+
+model AutomatizacionLog {
+  id                    String   @id @default(cuid())
+  automatizacionCodigo  String
+  tipo                  String                            // ejecucion_manual, ejecucion_cron, toggle, seed
+  resultado             String                            // exitoso, error, timeout
+  mensaje               String?
+  error                 String?
+  duracionMs            Int?
+  ejecutadoPor          String?                           // userId o 'system'
+  createdAt             DateTime @default(now())
+
+  @@index([automatizacionCodigo])
+  @@index([createdAt])
+  @@index([tipo])
 }
 

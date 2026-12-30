@@ -5,17 +5,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "prisma generate --schema=schema.prisma && next build",
+    "build": "prisma generate --schema=prisma/schema.prisma && next build",
     "start": "next start",
     "lint": "eslint .",
-    "db:push": "prisma db push --schema=schema.prisma",
-    "db:generate": "prisma generate --schema=schema.prisma",
-    "db:migrate": "prisma migrate dev --schema=schema.prisma",
-    "db:reset": "prisma migrate reset --schema=schema.prisma",
-    "db:studio": "prisma studio --schema=schema.prisma",
+    "db:push": "prisma db push --schema=prisma/schema.prisma",
+    "db:generate": "prisma generate --schema=prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema=prisma/schema.prisma",
+    "db:reset": "prisma migrate reset --schema=prisma/schema.prisma",
+    "db:studio": "prisma studio --schema=prisma/schema.prisma",
     "db:seed": "node -e \"fetch('http://localhost:3000/api/seed', {method:'POST'}).then(r=>r.json()).then(console.log)\"",
     "db:seed-catalogos": "node -e \"fetch('http://localhost:3000/api/seed-catalogos', {method:'POST'}).then(r=>r.json()).then(console.log)\"",
-    "vercel-build": "prisma generate --schema=schema.prisma --no-engine && next build"
+    "vercel-build": "prisma generate --schema=prisma/schema.prisma --no-engine && next build"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -107,6 +107,6 @@
     "typescript": "5.9.3"
   },
   "prisma": {
-    "schema": "schema.prisma"
+    "schema": "prisma/schema.prisma"
   }
 }

@@ -41,6 +41,69 @@ import {
   AlertTriangle, CheckCircle, FileText, Eye
 } from 'lucide-react'
 
+const MAX_FOTOS_WEB = 12
+const MAX_FOTOS_TOTAL_SERVIDOR = 60
+const MAX_DIM_FOTO_WEB = 1280
+const MAX_BYTES_ENVIO_OT = 4_000_000 // margen bajo el límite de ~4,5 MB de Vercel
+
+/** Lee una imagen del equipo/cámara y la comprime a JPEG (máx 1280px) para no superar el límite de envío. */
+async function comprimirFotoParaOT(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'))
+    reader.readAsDataURL(file)
+  })
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = document.createElement('img')
+    i.onload = () => resolve(i)
+    i.onerror = () => reject(new Error('Formato de imagen no soportado'))
+    i.src = dataUrl
+  })
+  // Si ya es pequeña, conservarla tal cual
+  const yaPequena =
+    dataUrl.length <= 350_000 &&
+    Math.max(img.width, img.height) <= MAX_DIM_FOTO_WEB &&
+    /^data:image\/(jpeg|jpg|png|webp);/i.test(dataUrl)
+  if (yaPequena) return dataUrl
+  const scale = Math.min(1, MAX_DIM_FOTO_WEB / Math.max(img.width, img.height))
+  const w = Math.max(1, Math.round(img.width * scale))
+  const h = Math.max(1, Math.round(img.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return dataUrl
+  ctx.drawImage(img, 0, 0, w, h)
+  return canvas.toDataURL('image/jpeg', 0.72)
+}
+
+/** SHA-1 en hex del data URL (para referenciar fotos ya guardadas sin reenviarlas). */
+async function sha1HexDeTexto(texto: string): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(texto))
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
+    }
+  } catch { /* sin crypto.subtle: se enviará la foto completa */ }
+  return ''
+}
+
+/** Lee el error de una respuesta aunque no sea JSON (413, 502, 504, HTML, texto plano). */
+async function leerErrorApi(res: Response, fallback: string): Promise<string> {
+  const ct = res.headers.get('content-type') || ''
+  if (ct.includes('application/json')) {
+    const err = await res.json().catch(() => ({} as any))
+    return String(err.details || err.detail || err.error || fallback)
+  }
+  if (res.status === 413) return 'Las fotos son demasiado grandes para enviar la OT. Reduce su tamaño o cantidad e intenta de nuevo.'
+  if (res.status === 504 || res.status === 502) return 'El servidor tardó demasiado en responder. Intenta guardar nuevamente.'
+  if (res.status === 401) return 'Tu sesión expiró. Inicia sesión nuevamente.'
+  const txt = await res.text().catch(() => '')
+  const extra = txt.replace(/\s+/g, ' ').trim().slice(0, 140)
+  return `${fallback} (HTTP ${res.status}${extra ? ': ' + extra : ''})`
+}
+
 // Interfaces
 interface OTMaterial {
   id: string
@@ -280,6 +343,11 @@ export function OrdenesTrabajoModule() {
   const [personalOT, setPersonalOT] = useState<OTPersonalOT[]>([])
   const [fotosAntes, setFotosAntes] = useState<string[]>([])
   const [fotosDespues, setFotosDespues] = useState<string[]>([])
+  // Fotos que ya estaban guardadas en el servidor al abrir la OT (se envían como referencia)
+  const [fotosAntesOriginales, setFotosAntesOriginales] = useState<string[]>([])
+  const [fotosDespuesOriginales, setFotosDespuesOriginales] = useState<string[]>([])
+  const [fotosAntesDirty, setFotosAntesDirty] = useState(false)
+  const [fotosDespuesDirty, setFotosDespuesDirty] = useState(false)
 
   const fetchOrdenes = async (searchTerm = '', otNum = '', field: string = 'general') => {
     setLoading(true)
@@ -458,6 +526,10 @@ export function OrdenesTrabajoModule() {
       // Cargar fotos automáticamente - quedan a la vista siempre que abras la OT
       setFotosAntes(fotosAntesData)
       setFotosDespues(fotosDespuesData)
+      setFotosAntesOriginales(fotosAntesData)
+      setFotosDespuesOriginales(fotosDespuesData)
+      setFotosAntesDirty(false)
+      setFotosDespuesDirty(false)
       // Guardar conteos por si se necesitan
       ;(ot as any).fotosAntesCount = fotosAntesCount
       ;(ot as any).fotosDespuesCount = fotosDespuesCount
@@ -492,6 +564,10 @@ export function OrdenesTrabajoModule() {
       setPersonalOT([])
       setFotosAntes([])
       setFotosDespues([])
+      setFotosAntesOriginales([])
+      setFotosDespuesOriginales([])
+      setFotosAntesDirty(false)
+      setFotosDespuesDirty(false)
     }
     setDialogOpen(true)
   }
@@ -552,7 +628,7 @@ export function OrdenesTrabajoModule() {
     if (!progressOT) return
 
     try {
-      await fetch(`/api/ordenes-trabajo/${progressOT.id}`, {
+      const res = await fetch(`/api/ordenes-trabajo/${progressOT.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -561,16 +637,83 @@ export function OrdenesTrabajoModule() {
           estado: progressFormData.estado,
           tareas: progressFormData.tareas.map(t => ({
             id: t.id,
+            descripcion: t.descripcion,
             estado: t.estado,
             cumple: t.cumple,
           })),
         }),
       })
+      if (!res.ok) {
+        throw new Error(await leerErrorApi(res, 'Error al guardar el progreso'))
+      }
       setProgressDialogOpen(false)
       fetchOrdenes(search, otNumFilter, filterField)
     } catch (error) {
       console.error('Error updating progress:', error)
+      toast.error(error instanceof Error ? error.message : 'Error al guardar el progreso')
     }
+  }
+
+  // Tope de fotos por lado: 12 para OTs nuevas; en OTs antiguas con más fotos se conserva su cantidad
+  const limiteFotosLado = (originales: string[]) =>
+    Math.min(MAX_FOTOS_TOTAL_SERVIDOR, Math.max(MAX_FOTOS_WEB, originales.length))
+
+  // Agrega fotos (cámara o galería): comprime, respeta el tope y avisa si alguna falla
+  const agregarFotos = async (files: FileList | null, which: 'antes' | 'despues') => {
+    if (!files || files.length === 0) return
+    const esAntes = which === 'antes'
+    const actuales = esAntes ? fotosAntes : fotosDespues
+    const originales = esAntes ? fotosAntesOriginales : fotosDespuesOriginales
+    const lado = esAntes ? 'antes' : 'después'
+    // Si la OT tiene fotos guardadas que no se han cargado en pantalla, agregar
+    // reemplazaría las existentes: pedir que se carguen primero.
+    const conteoGuardado = editingOT
+      ? ((esAntes ? (editingOT as any).fotosAntesCount : (editingOT as any).fotosDespuesCount) || 0)
+      : 0
+    if (editingOT && conteoGuardado > 0 && originales.length === 0 && actuales.length === 0) {
+      toast.error(`Esta OT tiene ${conteoGuardado} foto(s) ${lado} guardadas. Usa "Cargar ${conteoGuardado} foto(s)" antes de agregar más.`)
+      return
+    }
+    const limite = limiteFotosLado(originales)
+    const room = limite - actuales.length
+    if (room <= 0) {
+      toast.error(`Máximo ${limite} fotos por lado. Elimina alguna para agregar otra.`)
+      return
+    }
+    const lista = Array.from(files)
+    const aProcesar = lista.slice(0, room)
+    const nuevas: string[] = []
+    let fallidas = 0
+    for (const f of aProcesar) {
+      try { nuevas.push(await comprimirFotoParaOT(f)) } catch { fallidas++ }
+    }
+    if (nuevas.length > 0) {
+      if (esAntes) {
+        setFotosAntes(prev => [...prev, ...nuevas].slice(0, limite))
+        setFotosAntesDirty(true)
+      } else {
+        setFotosDespues(prev => [...prev, ...nuevas].slice(0, limite))
+        setFotosDespuesDirty(true)
+      }
+    }
+    if (lista.length > aProcesar.length) {
+      toast.info(`Se agregaron ${aProcesar.length} de ${lista.length} fotos (máximo ${limite} por lado).`)
+    }
+    if (fallidas > 0) toast.error(`${fallidas} imagen(es) no se pudieron procesar y se omitieron.`)
+  }
+
+  // Arma el campo de fotos para el PUT: las ya guardadas van como "@ref:<sha1>" (no se reenvían)
+  const armarFotosPayload = async (actuales: string[], originales: string[], dirty: boolean) => {
+    if (!dirty) return undefined // el usuario no tocó las fotos: no enviar el campo
+    if (actuales.length === 0) return null // borrar todas las fotos
+    const origSet = new Set(originales)
+    return Promise.all(actuales.map(async (foto) => {
+      if (origSet.has(foto)) {
+        const h = await sha1HexDeTexto(foto)
+        return h ? `@ref:${h}` : foto
+      }
+      return foto // foto nueva (ya comprimida)
+    }))
   }
 
   const handleSave = async () => {
@@ -592,7 +735,15 @@ export function OrdenesTrabajoModule() {
       return sum + (catTarea?.tiempoEstimado || 0) * t.cantidad
     }, 0)
 
-    const dataToSend = {
+    // Al editar solo se envían fotos si el usuario las agregó/eliminó; las existentes van por referencia
+    const fotosAntesPayload = editingOT
+      ? await armarFotosPayload(fotosAntes, fotosAntesOriginales, fotosAntesDirty)
+      : fotosAntes
+    const fotosDespuesPayload = editingOT
+      ? await armarFotosPayload(fotosDespues, fotosDespuesOriginales, fotosDespuesDirty)
+      : fotosDespues
+
+    const dataToSend: any = {
       ...formData,
       fechaInicio: formData.fechaInicio ? dateToISO(formData.fechaInicio) : null,
       fechaLimite: formData.fechaLimite ? dateToISO(formData.fechaLimite) : null,
@@ -607,30 +758,38 @@ export function OrdenesTrabajoModule() {
       herramientas,
       tareas,
       personalOT,
-      fotosAntes,
-      fotosDespues,
     }
+    if (fotosAntesPayload !== undefined) dataToSend.fotosAntes = fotosAntesPayload
+    if (fotosDespuesPayload !== undefined) dataToSend.fotosDespues = fotosDespuesPayload
 
     try {
       if (editingOT) {
+        const body = JSON.stringify(dataToSend)
+        if (body.length > MAX_BYTES_ENVIO_OT) {
+          throw new Error('Las fotos son demasiado grandes para guardar la OT. Elimina algunas o agrega menos en este guardado.')
+        }
         const res = await fetch(`/api/ordenes-trabajo/${editingOT.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(dataToSend),
+          body,
         })
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          throw new Error(err.details || err.error || 'Error al guardar OT')
+          throw new Error(await leerErrorApi(res, 'Error al guardar OT'))
         }
+        setFotosAntesDirty(false)
+        setFotosDespuesDirty(false)
       } else {
+        const body = JSON.stringify({ ...dataToSend, _clientIdempotency: idempotencyToken })
+        if (body.length > MAX_BYTES_ENVIO_OT) {
+          throw new Error('Las fotos son demasiado grandes para crear la OT. Agrega menos fotos o inténtalo de nuevo.')
+        }
         const res = await fetch('/api/ordenes-trabajo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...dataToSend, _clientIdempotency: idempotencyToken }),
+          body,
         })
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}))
-          throw new Error(err.details || err.error || 'Error al crear OT')
+          throw new Error(await leerErrorApi(res, 'Error al crear OT'))
         }
         const result = await res.json()
         if (result._duplicate) {
@@ -1963,11 +2122,15 @@ export function OrdenesTrabajoModule() {
                           variant="ghost"
                           className="h-6 text-xs"
                           onClick={async () => {
+                            if (!editingOT) return
                             try {
                               const res = await fetch(`/api/ordenes-trabajo/${editingOT.id}?fotos=true`)
                               if (res.ok) {
                                 const ot = await res.json()
-                                setFotosAntes(ot.fotosAntes || [])
+                                const cargadas = ot.fotosAntes || []
+                                setFotosAntes(cargadas)
+                                setFotosAntesOriginales(cargadas)
+                                setFotosAntesDirty(false)
                               }
                             } catch (e) { console.error('Error cargando fotos:', e) }
                           }}
@@ -1983,16 +2146,7 @@ export function OrdenesTrabajoModule() {
                         multiple
                         className="hidden"
                         onChange={(e) => {
-                          const files = e.target.files
-                          if (files) {
-                            Array.from(files).forEach(file => {
-                              const reader = new FileReader()
-                              reader.onloadend = () => {
-                                setFotosAntes(prev => [...prev, reader.result as string])
-                              }
-                              reader.readAsDataURL(file)
-                            })
-                          }
+                          void agregarFotos(e.target.files, 'antes')
                           e.target.value = ''
                         }}
                       />
@@ -2010,7 +2164,7 @@ export function OrdenesTrabajoModule() {
                         </div>
                         <button
                           aria-label="Eliminar foto"
-                          onClick={() => setFotosAntes(prev => prev.filter((_, idx) => idx !== i))}
+                          onClick={() => { setFotosAntes(prev => prev.filter((_, idx) => idx !== i)); setFotosAntesDirty(true) }}
                           className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                         >
                           <X className="w-3 h-3" />
@@ -2039,11 +2193,15 @@ export function OrdenesTrabajoModule() {
                           variant="ghost"
                           className="h-6 text-xs"
                           onClick={async () => {
+                            if (!editingOT) return
                             try {
                               const res = await fetch(`/api/ordenes-trabajo/${editingOT.id}?fotos=true`)
                               if (res.ok) {
                                 const ot = await res.json()
-                                setFotosDespues(ot.fotosDespues || [])
+                                const cargadas = ot.fotosDespues || []
+                                setFotosDespues(cargadas)
+                                setFotosDespuesOriginales(cargadas)
+                                setFotosDespuesDirty(false)
                               }
                             } catch (e) { console.error('Error cargando fotos:', e) }
                           }}
@@ -2059,16 +2217,7 @@ export function OrdenesTrabajoModule() {
                         multiple
                         className="hidden"
                         onChange={(e) => {
-                          const files = e.target.files
-                          if (files) {
-                            Array.from(files).forEach(file => {
-                              const reader = new FileReader()
-                              reader.onloadend = () => {
-                                setFotosDespues(prev => [...prev, reader.result as string])
-                              }
-                              reader.readAsDataURL(file)
-                            })
-                          }
+                          void agregarFotos(e.target.files, 'despues')
                           e.target.value = ''
                         }}
                       />
@@ -2086,7 +2235,7 @@ export function OrdenesTrabajoModule() {
                         </div>
                         <button
                           aria-label="Eliminar foto"
-                          onClick={() => setFotosDespues(prev => prev.filter((_, idx) => idx !== i))}
+                          onClick={() => { setFotosDespues(prev => prev.filter((_, idx) => idx !== i)); setFotosDespuesDirty(true) }}
                           className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                         >
                           <X className="w-3 h-3" />
